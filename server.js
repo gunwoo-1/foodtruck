@@ -58,12 +58,21 @@ app.get('/health', wrap(async (req, res) => {
   res.json({ ok: true, db: 'connected', time: new Date().toISOString() });
 }));
 
-app.get('/api/truck', wrap(async (req, res) => {
+// 트럭 상태 + 현재 대기 주문 수(접수+조리중)
+async function getTruck() {
   const { rows } = await pool.query(
-    `SELECT id, name, accepting_mobile, paused_at, ${TODAY_SQL} AS today FROM trucks WHERE id = $1`,
+    `SELECT t.id, t.name, t.accepting_mobile, t.paused_at, t.max_active_orders,
+            (SELECT COUNT(*) FROM orders o
+             WHERE o.truck_id = t.id AND o.business_date = ${TODAY_SQL} AND o.status IN ('RECEIVED', 'COOKING')) AS active_orders,
+            ${TODAY_SQL} AS today
+     FROM trucks t WHERE t.id = $1`,
     [TRUCK_ID]
   );
-  res.json(rows[0]);
+  return rows[0];
+}
+
+app.get('/api/truck', wrap(async (req, res) => {
+  res.json(await getTruck());
 }));
 
 app.get('/api/menus', wrap(async (req, res) => {
@@ -192,17 +201,25 @@ app.patch('/api/admin/orders/:id/refund', requireAdmin, wrap(async (req, res) =>
   res.json(rows[0]);
 }));
 
-// 모바일 주문 일시중지 / 재개 (손님이 몰릴 때)
+// 모바일 주문 일시중지 / 재개, 동시 대기 한도 변경
 app.patch('/api/admin/truck', requireAdmin, wrap(async (req, res) => {
-  if (typeof req.body.acceptingMobile !== 'boolean') throw new HttpError(400, 'acceptingMobile(true/false) 값이 필요합니다.');
-  const { rows } = await pool.query(
-    `UPDATE trucks SET accepting_mobile = $1::boolean, paused_at = CASE WHEN $1::boolean THEN NULL ELSE now() END
-     WHERE id = $2
-     RETURNING id, name, accepting_mobile, paused_at, ${TODAY_SQL} AS today`,
-    [req.body.acceptingMobile, TRUCK_ID]
-  );
-  console.log(`[truck] 모바일 주문 ${req.body.acceptingMobile ? '재개' : '일시중지'}`);
-  res.json(rows[0]);
+  const { acceptingMobile, maxActiveOrders } = req.body;
+  if (acceptingMobile === undefined && maxActiveOrders === undefined) throw new HttpError(400, '변경할 내용이 없습니다.');
+  if (acceptingMobile !== undefined) {
+    if (typeof acceptingMobile !== 'boolean') throw new HttpError(400, 'acceptingMobile(true/false) 값이 필요합니다.');
+    await pool.query(
+      `UPDATE trucks SET accepting_mobile = $1::boolean, paused_at = CASE WHEN $1::boolean THEN NULL ELSE now() END WHERE id = $2`,
+      [acceptingMobile, TRUCK_ID]
+    );
+    console.log(`[truck] 모바일 주문 ${acceptingMobile ? '재개' : '일시중지'}`);
+  }
+  if (maxActiveOrders !== undefined) {
+    const n = Number(maxActiveOrders);
+    if (!Number.isInteger(n) || n < 1 || n > 200) throw new HttpError(400, '대기 한도는 1~200 사이 숫자로 입력해 주세요.');
+    await pool.query('UPDATE trucks SET max_active_orders = $1 WHERE id = $2', [n, TRUCK_ID]);
+    console.log(`[truck] 동시 대기 한도 ${n}건`);
+  }
+  res.json(await getTruck());
 }));
 
 // 메뉴 입력값 검증 (추가/수정 공통)
@@ -367,10 +384,23 @@ async function createOrder({ channel, items, paymentMethod }) {
   try {
     await client.query('BEGIN');
     if (channel === 'MOBILE') {
+      // FOR UPDATE: 모바일 주문을 한 건씩 차례로 처리 → 동시에 몰려도 대기 한도를 넘지 않음
+      const { rows: t } = await client.query(
+        'SELECT accepting_mobile, max_active_orders FROM trucks WHERE id = $1 FOR UPDATE',
+        [TRUCK_ID]
+      );
       // 운영자가 모바일 주문을 일시중지했으면 거부 (현장 주문은 운영자 판단으로 계속 가능)
-      const { rows: t } = await client.query('SELECT accepting_mobile FROM trucks WHERE id = $1 FOR SHARE', [TRUCK_ID]);
       if (!t[0] || !t[0].accepting_mobile) {
         throw new HttpError(409, '지금은 주문이 많아 모바일 주문을 잠시 받지 않습니다. 잠시 후 다시 시도해 주세요.', { paused: true });
+      }
+      // 동시 대기 한도: 접수+조리중 주문이 한도에 도달하면 자동 거부, 줄어들면 자동으로 다시 받음
+      const { rows: a } = await client.query(
+        `SELECT COUNT(*) AS n FROM orders
+         WHERE truck_id = $1 AND business_date = ${TODAY_SQL} AND status IN ('RECEIVED', 'COOKING')`,
+        [TRUCK_ID]
+      );
+      if (a[0].n >= t[0].max_active_orders) {
+        throw new HttpError(409, `지금 주문이 많이 밀려 있어요 (대기 ${a[0].n}건). 조리가 끝나는 대로 다시 받을게요. 잠시 후 다시 시도해 주세요.`, { busy: true });
       }
     }
     // FOR SHARE: 주문 처리 중에 품절 변경이 끼어들지 못하게 메뉴 행을 잠금

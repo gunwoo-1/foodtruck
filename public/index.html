@@ -106,7 +106,12 @@ async function loadTruck() {
     document.title = truck.name + ' 모바일 주문';
     today = truck.today;
     const wasAccepting = accepting;
-    accepting = truck.accepting_mobile;
+    // 운영자 일시중지 또는 대기 주문이 한도에 도달하면 주문 불가
+    const busy = truck.active_orders >= truck.max_active_orders;
+    accepting = truck.accepting_mobile && !busy;
+    $('pauseNotice').innerHTML = !truck.accepting_mobile
+      ? '⏸ 지금은 주문이 많아 <b>모바일 주문을 잠시 중단</b>했어요.<br>잠시 후 다시 시도하시거나 트럭에서 직접 주문해 주세요. (이미 한 주문의 상태 확인은 가능합니다)'
+      : `🔥 지금 <b>주문이 ${truck.active_orders}건 밀려 있어요.</b><br>조리가 끝나는 대로 자동으로 다시 받아요. 잠시만 기다려 주세요. (이미 한 주문의 상태 확인은 가능합니다)`;
     $('pauseNotice').classList.toggle('hidden', accepting);
     if (!accepting) $('checkoutModal').classList.add('hidden');
     if (wasAccepting !== accepting) toast(accepting ? '모바일 주문을 다시 받습니다 🙌' : '모바일 주문이 잠시 중단되었어요', !accepting);

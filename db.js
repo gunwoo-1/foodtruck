@@ -89,6 +89,8 @@ CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items (order_id);
 -- v2: 모바일 주문 일시중지
 ALTER TABLE trucks ADD COLUMN IF NOT EXISTS accepting_mobile BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE trucks ADD COLUMN IF NOT EXISTS paused_at TIMESTAMPTZ;
+-- v5: 동시 대기 주문 한도 (접수+조리중이 이 수에 도달하면 모바일 주문 자동 중단)
+ALTER TABLE trucks ADD COLUMN IF NOT EXISTS max_active_orders INT NOT NULL DEFAULT 15;
 
 -- v3: 메뉴 삭제는 숨김 처리 (지난 주문 내역이 메뉴를 참조하므로 실제로 지우지 않음)
 ALTER TABLE menus ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN NOT NULL DEFAULT false;

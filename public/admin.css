@@ -289,3 +289,9 @@ header nav button.active .tab-count { box-shadow: 0 0 0 2px var(--brand); }
 
 /* 운영자 화면은 데스크톱/태블릿 위주: 토스트 위치 조정 */
 .toast { bottom: 32px; }
+
+/* 동시 대기 한도 */
+#limitBtn { background: rgba(255, 255, 255, .08); color: #fff; }
+#limitBtn b { font-weight: 900; }
+#limitBtn.full { background: #f59e0b; color: #1f1300; animation: blink 1.4s ease-in-out infinite; }
+.pause-banner.busy { background: #fff7e6; border-color: #fcd9a0; color: #92400e; }

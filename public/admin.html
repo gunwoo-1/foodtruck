@@ -27,6 +27,7 @@
     <button data-tab="menus">메뉴·품절</button>
     <button data-tab="history">영업 내역</button>
     <button id="pauseBtn" class="on" title="손님이 몰릴 때 모바일 주문을 잠시 멈춥니다">📱 모바일 주문 받는 중</button>
+    <button id="limitBtn" class="limit-btn" title="접수+조리중 주문이 이 수에 도달하면 모바일 주문을 자동으로 받지 않습니다. 눌러서 한도 변경">대기 <b id="activeCnt">0</b> / <b id="limitCnt">15</b></button>
     <button id="soundBtn" title="새 주문 알림음">🔔 알림 켜짐</button>
   </nav>
 </header>
@@ -36,6 +37,9 @@
 <div id="screenFlash" class="screen-flash"></div>
 
 <main>
+  <div id="busyBanner" class="pause-banner busy hidden">
+    <span>🔥 대기 주문이 한도(<b id="busyLimit"></b>건)에 도달해 <b>모바일 주문을 자동으로 받지 않는 중</b>입니다. 조리를 완료하면 자동으로 다시 받습니다.</span>
+  </div>
   <div id="pauseBanner" class="pause-banner hidden">
     <span>⏸ 모바일 주문 일시중지 중 (<span id="pausedAt"></span>부터) · 손님 화면에서 새 주문을 받지 않습니다. 현장 주문과 기존 주문 처리는 계속됩니다.</span>
     <button class="btn" id="resumeBtn">모바일 주문 재개</button>
@@ -240,7 +244,24 @@ function renderPause() {
   $('pauseBtn').textContent = on ? '📱 모바일 주문 받는 중' : '⏸ 모바일 주문 중지됨';
   $('pauseBanner').classList.toggle('hidden', on);
   $('pausedAt').textContent = hm(truck.paused_at);
+  // 동시 대기 한도 표시
+  const busy = on && truck.active_orders >= truck.max_active_orders;
+  $('activeCnt').textContent = truck.active_orders;
+  $('limitCnt').textContent = truck.max_active_orders;
+  $('limitBtn').classList.toggle('full', truck.active_orders >= truck.max_active_orders);
+  $('busyLimit').textContent = truck.max_active_orders;
+  $('busyBanner').classList.toggle('hidden', !busy);
 }
+$('limitBtn').onclick = async () => {
+  if (!truck) return;
+  const v = prompt(`동시 대기 주문 한도 (접수+조리중)\n\n이 수에 도달하면 모바일 주문을 자동으로 받지 않고,\n조리를 완료해 줄어들면 자동으로 다시 받습니다.\n현장 주문은 제한하지 않습니다.\n\n한도 (1~200):`, truck.max_active_orders);
+  if (v === null) return;
+  try {
+    truck = await api('/api/admin/truck', { method: 'PATCH', body: JSON.stringify({ maxActiveOrders: Number(v) }) });
+    renderPause();
+    toast(`대기 한도를 ${truck.max_active_orders}건으로 바꿨습니다`);
+  } catch (err) { toast(err.message, true); }
+};
 async function togglePause() {
   if (!truck) return;
   const next = !truck.accepting_mobile;
