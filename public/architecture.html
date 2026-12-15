@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시스템 구성도 · 푸드트럭 통합 운영 서비스</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  body { background: #fff; }
+  main { max-width: 1180px; margin: 0 auto; padding: 24px 20px 60px; }
+  h1 { margin: 0 0 4px; font-size: 24px; }
+  h2 { font-size: 18px; margin: 34px 0 12px; border-left: 5px solid var(--brand); padding-left: 10px; }
+  .sub { color: var(--muted); margin: 0 0 18px; }
+  .diagram { border: 1px solid var(--line); border-radius: 16px; padding: 10px; overflow-x: auto; background: #fcfbf8; }
+  svg { display: block; min-width: 980px; width: 100%; height: auto; font-family: inherit; }
+  svg text { font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 860px) { .grid2 { grid-template-columns: 1fr; } }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: #faf7f2; font-size: 12px; color: var(--muted); }
+  code { background: #f3efe8; padding: 1px 6px; border-radius: 6px; font-size: 13px; }
+  ol li, ul li { margin: 5px 0; line-height: 1.55; }
+  .links a { margin-right: 14px; font-weight: 700; color: var(--brand-dark); }
+</style>
+</head>
+<body>
+<main>
+  <h1>🚚 푸드트럭 통합 운영 서비스 — 시스템 구성도</h1>
+  <p class="sub">AWS 서울 리전(ap-northeast-2) · EC2 + RDS PostgreSQL · 손님 모바일 웹 / 운영자 웹</p>
+  <p class="links"><a href="/">손님 화면 /</a><a href="/admin">운영자 화면 /admin</a><a href="/health">헬스체크 /health</a></p>
+
+  <div class="diagram">
+  <svg viewBox="0 0 1100 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="시스템 구성도">
+    <defs>
+      <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="#4a4540"/>
+      </marker>
+    </defs>
+
+    <!-- 사용자 -->
+    <text x="110" y="40" text-anchor="middle" font-size="15" font-weight="800" fill="#1f1d1a">사용자</text>
+    <rect x="20" y="60" width="180" height="110" rx="14" fill="#fff" stroke="#c9c2b6"/>
+    <text x="110" y="98" text-anchor="middle" font-size="28">📱</text>
+    <text x="110" y="126" text-anchor="middle" font-size="14" font-weight="800">손님 휴대폰</text>
+    <text x="110" y="146" text-anchor="middle" font-size="12" fill="#6f6a62">모바일 웹 ( / )</text>
+    <text x="110" y="162" text-anchor="middle" font-size="11" fill="#6f6a62">메뉴·주문·상태조회</text>
+
+    <rect x="20" y="200" width="180" height="110" rx="14" fill="#fff" stroke="#c9c2b6"/>
+    <text x="110" y="238" text-anchor="middle" font-size="28">📟</text>
+    <text x="110" y="266" text-anchor="middle" font-size="14" font-weight="800">운영자 태블릿/폰</text>
+    <text x="110" y="286" text-anchor="middle" font-size="12" fill="#6f6a62">운영자 웹 ( /admin )</text>
+    <text x="110" y="302" text-anchor="middle" font-size="11" fill="#6f6a62">현장주문·상태변경·품절·내역</text>
+
+    <rect x="20" y="340" width="180" height="70" rx="14" fill="#fff" stroke="#c9c2b6" stroke-dasharray="5 4"/>
+    <text x="110" y="368" text-anchor="middle" font-size="13" font-weight="800">💳 휴대용 POS / 계좌이체</text>
+    <text x="110" y="390" text-anchor="middle" font-size="11" fill="#6f6a62">결제는 외부 처리, 결과만 기록</text>
+
+    <!-- AWS Cloud -->
+    <rect x="250" y="20" width="830" height="440" rx="16" fill="#fff" stroke="#232f3e" stroke-width="2"/>
+    <rect x="250" y="20" width="150" height="30" rx="8" fill="#232f3e"/>
+    <text x="325" y="40" text-anchor="middle" font-size="13" font-weight="800" fill="#fff">AWS Cloud</text>
+
+    <!-- Region -->
+    <rect x="270" y="65" width="790" height="380" rx="12" fill="#f7fbff" stroke="#1971c2" stroke-dasharray="7 5"/>
+    <text x="285" y="88" font-size="13" font-weight="800" fill="#1971c2">리전: 아시아 태평양(서울) ap-northeast-2</text>
+
+    <!-- VPC -->
+    <rect x="290" y="100" width="750" height="330" rx="12" fill="#f4fbf4" stroke="#2b8a3e"/>
+    <text x="305" y="123" font-size="13" font-weight="800" fill="#2b8a3e">VPC (기본 VPC)</text>
+
+    <!-- Internet Gateway -->
+    <rect x="300" y="200" width="70" height="80" rx="10" fill="#fff" stroke="#2b8a3e"/>
+    <text x="335" y="232" text-anchor="middle" font-size="20">🌐</text>
+    <text x="335" y="254" text-anchor="middle" font-size="11" font-weight="800">인터넷</text>
+    <text x="335" y="268" text-anchor="middle" font-size="11" font-weight="800">게이트웨이</text>
+
+    <!-- web SG + EC2 -->
+    <rect x="400" y="140" width="300" height="270" rx="12" fill="#fff8f0" stroke="#e8590c" stroke-dasharray="6 4"/>
+    <text x="412" y="160" font-size="12" font-weight="800" fill="#c44606">보안 그룹 foodtruck-web-sg</text>
+    <text x="412" y="176" font-size="11" fill="#c44606">인바운드: HTTP 80 (전체) · SSH 22 (관리자 IP)</text>
+    <rect x="420" y="190" width="260" height="205" rx="12" fill="#fff" stroke="#e8590c" stroke-width="2"/>
+    <text x="440" y="218" font-size="22">🖥️</text>
+    <text x="472" y="216" font-size="15" font-weight="900">Amazon EC2</text>
+    <text x="472" y="233" font-size="11" fill="#6f6a62">t3.micro · Amazon Linux 2023</text>
+    <line x1="435" y1="245" x2="665" y2="245" stroke="#eee"/>
+    <text x="440" y="265" font-size="12" font-weight="800">Node.js + Express (포트 80)</text>
+    <text x="440" y="284" font-size="11" fill="#4a4540">· 정적 화면: / (손님), /admin (운영자)</text>
+    <text x="440" y="301" font-size="11" fill="#4a4540">· REST API: /api/menus, /api/orders …</text>
+    <text x="440" y="318" font-size="11" fill="#4a4540">· 품절 검증 · 주문번호 발급(트랜잭션)</text>
+    <text x="440" y="335" font-size="11" fill="#4a4540">· 운영자 API는 PIN 인증</text>
+    <text x="440" y="356" font-size="11" fill="#4a4540">· systemd 서비스 (장애 시 자동 재시작)</text>
+    <text x="440" y="373" font-size="11" fill="#4a4540">· 설정/DB암호: /etc/foodtruck.env</text>
+    <text x="440" y="388" font-size="11" fill="#4a4540">· 퍼블릭 IP (탄력적 IP 연결 가능)</text>
+
+    <!-- db SG + RDS -->
+    <rect x="740" y="140" width="285" height="270" rx="12" fill="#f3f0ff" stroke="#5f3dc4" stroke-dasharray="6 4"/>
+    <text x="752" y="160" font-size="12" font-weight="800" fill="#5f3dc4">보안 그룹 foodtruck-db-sg</text>
+    <text x="752" y="176" font-size="11" fill="#5f3dc4">인바운드: 5432 ← foodtruck-web-sg 만</text>
+    <rect x="758" y="190" width="250" height="205" rx="12" fill="#fff" stroke="#5f3dc4" stroke-width="2"/>
+    <text x="776" y="218" font-size="22">🗄️</text>
+    <text x="808" y="216" font-size="15" font-weight="900">Amazon RDS</text>
+    <text x="808" y="233" font-size="11" fill="#6f6a62">PostgreSQL · db.t4g.micro</text>
+    <line x1="773" y1="245" x2="993" y2="245" stroke="#eee"/>
+    <text x="776" y="265" font-size="12" font-weight="800">DB: foodtruck</text>
+    <text x="776" y="284" font-size="11" fill="#4a4540">· trucks / menus</text>
+    <text x="776" y="301" font-size="11" fill="#4a4540">· orders / order_items</text>
+    <text x="776" y="318" font-size="11" fill="#4a4540">· daily_counters (일별 주문번호)</text>
+    <text x="776" y="339" font-size="11" fill="#4a4540">· 퍼블릭 액세스 차단</text>
+    <text x="776" y="356" font-size="11" fill="#4a4540">· 자동 백업 · 저장 데이터 암호화</text>
+    <text x="776" y="373" font-size="11" fill="#4a4540">· SSL 연결 (RDS CA 인증서)</text>
+    <text x="776" y="388" font-size="11" fill="#4a4540">· 서버 재시작과 무관하게 영구 보관</text>
+
+    <!-- 화살표: 사용자 → IGW -->
+    <path d="M200,115 C250,115 260,225 300,232" fill="none" stroke="#4a4540" stroke-width="2" marker-end="url(#arr)"/>
+    <path d="M200,255 L300,250" fill="none" stroke="#4a4540" stroke-width="2" marker-end="url(#arr)"/>
+    <text x="214" y="182" font-size="11" font-weight="800" fill="#4a4540">HTTP :80</text>
+    <!-- IGW → EC2 -->
+    <path d="M370,240 L420,240" fill="none" stroke="#4a4540" stroke-width="2" marker-end="url(#arr)"/>
+    <!-- EC2 → RDS -->
+    <path d="M680,292 L758,292" fill="none" stroke="#5f3dc4" stroke-width="2.5" marker-end="url(#arr)"/>
+    <text x="719" y="282" text-anchor="middle" font-size="11" font-weight="800" fill="#5f3dc4">SQL :5432</text>
+    <text x="719" y="310" text-anchor="middle" font-size="10" fill="#5f3dc4">(SSL)</text>
+
+    <!-- GitHub / 배포 -->
+    <rect x="400" y="500" width="300" height="80" rx="12" fill="#fff" stroke="#24292f"/>
+    <text x="420" y="530" font-size="20">🐙</text>
+    <text x="450" y="528" font-size="14" font-weight="900">GitHub 저장소 (소스 코드)</text>
+    <text x="450" y="547" font-size="11" fill="#6f6a62">server.js · db.js · public/*.html</text>
+    <text x="450" y="563" font-size="11" fill="#6f6a62">비밀번호/키는 저장소에 넣지 않음</text>
+    <path d="M550,500 L550,397" fill="none" stroke="#24292f" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arr)"/>
+    <text x="560" y="478" font-size="11" font-weight="800" fill="#24292f">EC2 부팅 시 user data 스크립트가</text>
+    <text x="560" y="493" font-size="11" font-weight="800" fill="#24292f">git clone → npm install → 서비스 실행</text>
+
+    <!-- 범례 -->
+    <rect x="760" y="500" width="320" height="80" rx="12" fill="#fff" stroke="#e6e1d8"/>
+    <text x="776" y="522" font-size="12" font-weight="800">범례</text>
+    <line x1="776" y1="540" x2="806" y2="540" stroke="#4a4540" stroke-width="2" marker-end="url(#arr)"/>
+    <text x="814" y="544" font-size="11">사용자 요청 흐름</text>
+    <line x1="920" y1="540" x2="950" y2="540" stroke="#24292f" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arr)"/>
+    <text x="958" y="544" font-size="11">배포 흐름</text>
+    <rect x="776" y="555" width="24" height="14" rx="3" fill="none" stroke="#e8590c" stroke-dasharray="4 3"/>
+    <text x="808" y="566" font-size="11">보안 그룹(방화벽) 경계</text>
+  </svg>
+  </div>
+
+  <div class="grid2">
+    <div>
+      <h2>요청 흐름</h2>
+      <ol>
+        <li>손님이 휴대폰 브라우저로 <code>/</code> 접속 → 메뉴 조회 (5초마다 갱신되어 <b>품절이 즉시 반영</b>)</li>
+        <li>모바일 주문: 앱 결제(모의) → <code>POST /api/orders</code> → 서버가 트랜잭션 안에서 <b>품절 재검증</b> 후 <b>오늘 주문번호 발급</b></li>
+        <li>현장 주문: 운영자가 POS/계좌이체로 결제 확인 → <code>/admin</code>에서 입력 → 같은 방식으로 번호 발급</li>
+        <li>운영자 화면은 3초마다 두 경로의 주문을 <b>접수 순서대로 한 목록</b>에 표시하고, 새 주문은 알림음</li>
+        <li>운영자가 <b>접수 → 조리중 → 완료</b>로 한 단계씩 변경 (역행·건너뛰기 차단)</li>
+        <li>손님은 주문번호로 상태 조회 (자동 새로고침, 앞 대기 건수 표시, 완료 시 안내)</li>
+        <li>영업 종료 후 운영자는 <b>영업 내역</b>에서 날짜별 주문·최종 상태·매출 조회 및 CSV 다운로드</li>
+      </ol>
+    </div>
+    <div>
+      <h2>데이터 모델 (RDS PostgreSQL)</h2>
+      <table>
+        <thead><tr><th>테이블</th><th>주요 컬럼</th><th>역할</th></tr></thead>
+        <tbody>
+          <tr><td><code>trucks</code></td><td>id, name</td><td>트럭 (확장 대비)</td></tr>
+          <tr><td><code>menus</code></td><td>truck_id, name, price, <b>sold_out</b></td><td>메뉴·품절 상태</td></tr>
+          <tr><td><code>orders</code></td><td>business_date, <b>order_no</b>, channel(현장/모바일), <b>status</b>, payment_method, total_amount, created/cooking/done_at</td><td>주문·상태 이력</td></tr>
+          <tr><td><code>order_items</code></td><td>order_id, menu_name, unit_price, quantity</td><td>주문 당시 메뉴/가격 보존</td></tr>
+          <tr><td><code>daily_counters</code></td><td>truck_id, business_date, last_no</td><td>매일 1번부터 주문번호 발급 (동시 주문도 중복 없음)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div>
+      <h2>API</h2>
+      <table>
+        <thead><tr><th>메서드 · 경로</th><th>설명</th></tr></thead>
+        <tbody>
+          <tr><td><code>GET /api/menus</code></td><td>메뉴·품절 상태</td></tr>
+          <tr><td><code>POST /api/orders</code></td><td>모바일 주문 (손님)</td></tr>
+          <tr><td><code>GET /api/orders/lookup?no=</code></td><td>주문번호로 상태 조회</td></tr>
+          <tr><td><code>POST /api/admin/orders</code></td><td>현장 주문 (운영자)</td></tr>
+          <tr><td><code>GET /api/admin/orders?date=</code></td><td>주문 목록 (접수 순)</td></tr>
+          <tr><td><code>PATCH /api/admin/orders/:id/status</code></td><td>접수→조리중→완료</td></tr>
+          <tr><td><code>PATCH /api/admin/menus/:id</code></td><td>품절 / 판매 재개</td></tr>
+          <tr><td><code>GET /api/admin/summary?date=</code></td><td>영업 내역 요약</td></tr>
+          <tr><td><code>GET /health</code></td><td>서버·DB 상태 확인</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div>
+      <h2>운영·확장 계획 (다른 푸드트럭으로 확대 시)</h2>
+      <ul>
+        <li><b>멀티 트럭:</b> 모든 데이터에 <code>truck_id</code>가 있어 트럭별 분리 운영 가능 (트럭별 URL·계정 추가)</li>
+        <li><b>트래픽 증가:</b> EC2를 AMI로 만들어 <b>ALB + Auto Scaling 그룹</b>으로 수평 확장 (서버는 상태를 갖지 않고 DB에만 저장하므로 바로 가능)</li>
+        <li><b>가용성:</b> RDS <b>다중 AZ</b> 전환, 자동 백업·스냅샷으로 복구</li>
+        <li><b>보안:</b> ACM 인증서 + ALB/CloudFront로 <b>HTTPS</b>, DB 암호는 <b>Secrets Manager</b>로 이전, 운영자 계정별 로그인</li>
+        <li><b>모니터링:</b> CloudWatch로 CPU·DB 연결 수·에러 로그 알람</li>
+        <li><b>결제:</b> PG사(토스페이먼츠 등) 연동 시 결제 승인 후 주문 생성 구조 그대로 사용</li>
+      </ul>
+    </div>
+  </div>
+</main>
+</body>
+</html>

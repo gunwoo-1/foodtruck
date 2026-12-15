@@ -1,0 +1,280 @@
+// 푸드트럭 통합 운영 서비스 - API 서버 + 정적 화면 제공
+const path = require('path');
+const express = require('express');
+const { pool, initWithRetry } = require('./db');
+
+const PORT = Number(process.env.PORT || 3000);
+const ADMIN_PIN = process.env.ADMIN_PIN || '1234';
+const TRUCK_ID = 1; // 현재는 트럭 1대. 다른 트럭 확장 시 truck_id로 데이터 분리
+const TODAY_SQL = "(now() AT TIME ZONE 'Asia/Seoul')::date"; // 영업일 = 한국 시간 기준 날짜
+
+const NEXT_STATUS = { RECEIVED: 'COOKING', COOKING: 'DONE' };
+const PAYMENT_METHODS = {
+  ONSITE: ['CARD_POS', 'BANK_TRANSFER', 'CASH'], // 현장: 휴대용 POS 카드 / 계좌이체 확인 / 현금
+  MOBILE: ['MOBILE_PAY'],                       // 모바일: 앱 결제 (실제 PG 연동은 구현하지 않음 - 모의 결제)
+};
+
+const app = express();
+app.disable('x-powered-by');
+app.use(express.json({ limit: '50kb' }));
+
+class HttpError extends Error {
+  constructor(status, message, extra) {
+    super(message);
+    this.status = status;
+    this.extra = extra;
+  }
+}
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+function requireAdmin(req, res, next) {
+  if (req.get('x-admin-pin') !== ADMIN_PIN) {
+    return res.status(401).json({ error: '운영자 PIN이 올바르지 않습니다.' });
+  }
+  next();
+}
+
+function parseDate(value) {
+  if (value === undefined || value === '') return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value))) throw new HttpError(400, '날짜 형식은 YYYY-MM-DD 입니다.');
+  return String(value);
+}
+
+const ORDER_SELECT = `
+  SELECT o.id, o.business_date, o.order_no, o.channel, o.status, o.payment_method, o.payment_status,
+         o.total_amount, o.created_at, o.cooking_at, o.done_at,
+         COALESCE(json_agg(json_build_object('name', i.menu_name, 'qty', i.quantity, 'price', i.unit_price)
+                  ORDER BY i.id) FILTER (WHERE i.id IS NOT NULL), '[]') AS items
+  FROM orders o
+  LEFT JOIN order_items i ON i.order_id = o.id`;
+
+// ---------- 공통 / 손님 API ----------
+
+app.get('/health', wrap(async (req, res) => {
+  await pool.query('SELECT 1');
+  res.json({ ok: true, db: 'connected', time: new Date().toISOString() });
+}));
+
+app.get('/api/truck', wrap(async (req, res) => {
+  const { rows } = await pool.query(`SELECT id, name, ${TODAY_SQL} AS today FROM trucks WHERE id = $1`, [TRUCK_ID]);
+  res.json(rows[0]);
+}));
+
+app.get('/api/menus', wrap(async (req, res) => {
+  const { rows } = await pool.query(
+    'SELECT id, name, description, price, emoji, sold_out FROM menus WHERE truck_id = $1 ORDER BY sort_order, id',
+    [TRUCK_ID]
+  );
+  res.json(rows);
+}));
+
+// 손님 모바일 주문 (결제는 모의 처리 후 주문 생성)
+app.post('/api/orders', wrap(async (req, res) => {
+  const order = await createOrder({ channel: 'MOBILE', items: req.body.items, paymentMethod: req.body.paymentMethod });
+  res.status(201).json(order);
+}));
+
+// 손님 주문 상태 조회 (오늘 영업일 기준 주문번호)
+app.get('/api/orders/lookup', wrap(async (req, res) => {
+  const no = Number(req.query.no);
+  if (!Number.isInteger(no) || no <= 0) throw new HttpError(400, '주문 번호를 정확히 입력해 주세요.');
+  const date = parseDate(req.query.date);
+  const { rows } = await pool.query(
+    `${ORDER_SELECT}
+     WHERE o.truck_id = $1 AND o.business_date = COALESCE($2::date, ${TODAY_SQL}) AND o.order_no = $3
+     GROUP BY o.id`,
+    [TRUCK_ID, date, no]
+  );
+  if (rows.length === 0) throw new HttpError(404, '오늘 접수된 주문 중 해당 번호가 없습니다.');
+  const order = rows[0];
+  order.waiting_ahead = 0;
+  if (order.status !== 'DONE') {
+    const { rows: ahead } = await pool.query(
+      `SELECT COUNT(*) AS n FROM orders
+       WHERE truck_id = $1 AND business_date = $2 AND status <> 'DONE' AND id < $3`,
+      [TRUCK_ID, order.business_date, order.id]
+    );
+    order.waiting_ahead = ahead[0].n;
+  }
+  res.json(order);
+}));
+
+// ---------- 운영자 API ----------
+
+app.get('/api/admin/verify', requireAdmin, (req, res) => res.json({ ok: true }));
+
+// 현장 주문 접수 (운영자가 POS/계좌이체로 결제 확인 후 입력)
+app.post('/api/admin/orders', requireAdmin, wrap(async (req, res) => {
+  const order = await createOrder({ channel: 'ONSITE', items: req.body.items, paymentMethod: req.body.paymentMethod });
+  res.status(201).json(order);
+}));
+
+// 주문 목록 (현장+모바일 한 목록, 접수 순서)
+app.get('/api/admin/orders', requireAdmin, wrap(async (req, res) => {
+  const date = parseDate(req.query.date);
+  const { rows } = await pool.query(
+    `${ORDER_SELECT}
+     WHERE o.truck_id = $1 AND o.business_date = COALESCE($2::date, ${TODAY_SQL})
+     GROUP BY o.id
+     ORDER BY o.created_at, o.id`,
+    [TRUCK_ID, date]
+  );
+  res.json(rows);
+}));
+
+// 주문 상태 변경: 접수 → 조리중 → 완료 (한 단계씩만)
+app.patch('/api/admin/orders/:id/status', requireAdmin, wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  const next = req.body.status;
+  const { rows: cur } = await pool.query('SELECT status FROM orders WHERE id = $1 AND truck_id = $2', [id, TRUCK_ID]);
+  if (cur.length === 0) throw new HttpError(404, '주문을 찾을 수 없습니다.');
+  const from = cur[0].status;
+  if (NEXT_STATUS[from] !== next) {
+    throw new HttpError(409, `현재 상태(${from})에서 ${next}(으)로 변경할 수 없습니다.`);
+  }
+  const stampCol = next === 'COOKING' ? 'cooking_at' : 'done_at';
+  const { rowCount } = await pool.query(
+    `UPDATE orders SET status = $1, ${stampCol} = now() WHERE id = $2 AND status = $3`,
+    [next, id, from] // status 조건으로 동시 변경(두 기기에서 동시에 누름) 방지
+  );
+  if (rowCount === 0) throw new HttpError(409, '다른 기기에서 이미 상태가 변경되었습니다. 새로고침 해주세요.');
+  res.json({ ok: true, id, status: next });
+}));
+
+// 품절 처리 / 해제
+app.patch('/api/admin/menus/:id', requireAdmin, wrap(async (req, res) => {
+  if (typeof req.body.soldOut !== 'boolean') throw new HttpError(400, 'soldOut(true/false) 값이 필요합니다.');
+  const { rows } = await pool.query(
+    'UPDATE menus SET sold_out = $1, updated_at = now() WHERE id = $2 AND truck_id = $3 RETURNING id, name, sold_out',
+    [req.body.soldOut, Number(req.params.id), TRUCK_ID]
+  );
+  if (rows.length === 0) throw new HttpError(404, '메뉴를 찾을 수 없습니다.');
+  res.json(rows[0]);
+}));
+
+// 영업 내역 요약 (영업 종료 후 조회)
+app.get('/api/admin/summary', requireAdmin, wrap(async (req, res) => {
+  const date = parseDate(req.query.date);
+  const params = [TRUCK_ID, date];
+  const where = `truck_id = $1 AND business_date = COALESCE($2::date, ${TODAY_SQL})`;
+  const [{ rows: totals }, { rows: byMenu }, { rows: dates }] = await Promise.all([
+    pool.query(
+      `SELECT COALESCE($2::date, ${TODAY_SQL}) AS business_date,
+              COUNT(*) AS total_orders,
+              COUNT(*) FILTER (WHERE status = 'DONE') AS done_orders,
+              COUNT(*) FILTER (WHERE status <> 'DONE') AS open_orders,
+              COUNT(*) FILTER (WHERE channel = 'ONSITE') AS onsite_orders,
+              COUNT(*) FILTER (WHERE channel = 'MOBILE') AS mobile_orders,
+              COALESCE(SUM(total_amount), 0) AS revenue,
+              COALESCE(SUM(total_amount) FILTER (WHERE channel = 'ONSITE'), 0) AS onsite_revenue,
+              COALESCE(SUM(total_amount) FILTER (WHERE channel = 'MOBILE'), 0) AS mobile_revenue
+       FROM orders WHERE ${where}`,
+      params
+    ),
+    pool.query(
+      `SELECT i.menu_name, SUM(i.quantity) AS qty, SUM(i.quantity * i.unit_price) AS amount
+       FROM order_items i JOIN orders o ON o.id = i.order_id
+       WHERE o.truck_id = $1 AND o.business_date = COALESCE($2::date, ${TODAY_SQL})
+       GROUP BY i.menu_name ORDER BY qty DESC`,
+      params
+    ),
+    pool.query(
+      `SELECT business_date, COUNT(*) AS orders FROM orders WHERE truck_id = $1
+       GROUP BY business_date ORDER BY business_date DESC LIMIT 60`,
+      [TRUCK_ID]
+    ),
+  ]);
+  res.json({ ...totals[0], by_menu: byMenu, dates });
+}));
+
+// ---------- 주문 생성 (현장/모바일 공통) ----------
+
+async function createOrder({ channel, items, paymentMethod }) {
+  if (!Array.isArray(items) || items.length === 0) throw new HttpError(400, '메뉴를 1개 이상 선택해 주세요.');
+  if (!PAYMENT_METHODS[channel].includes(paymentMethod)) throw new HttpError(400, '결제 수단이 올바르지 않습니다.');
+
+  const qtyByMenu = new Map();
+  for (const it of items) {
+    const menuId = Number(it && it.menuId);
+    const qty = Number(it && it.qty);
+    if (!Number.isInteger(menuId) || !Number.isInteger(qty) || qty < 1 || qty > 20) {
+      throw new HttpError(400, '메뉴 또는 수량이 올바르지 않습니다. (메뉴당 1~20개)');
+    }
+    qtyByMenu.set(menuId, (qtyByMenu.get(menuId) || 0) + qty);
+  }
+  const menuIds = [...qtyByMenu.keys()];
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // FOR SHARE: 주문 처리 중에 품절 변경이 끼어들지 못하게 메뉴 행을 잠금
+    const { rows: menus } = await client.query(
+      'SELECT id, name, price, sold_out FROM menus WHERE truck_id = $1 AND id = ANY($2::int[]) FOR SHARE',
+      [TRUCK_ID, menuIds]
+    );
+    if (menus.length !== menuIds.length) throw new HttpError(400, '존재하지 않는 메뉴가 포함되어 있습니다.');
+    const soldOut = menus.filter((m) => m.sold_out);
+    if (soldOut.length > 0) {
+      throw new HttpError(409, `품절된 메뉴가 있어 주문할 수 없습니다: ${soldOut.map((m) => m.name).join(', ')}`, {
+        soldOutMenuIds: soldOut.map((m) => m.id),
+      });
+    }
+    const total = menus.reduce((sum, m) => sum + m.price * qtyByMenu.get(m.id), 0);
+
+    // 오늘 영업일 주문번호 발급 (동시 주문에도 번호가 겹치지 않도록 원자적 증가)
+    const { rows: counter } = await client.query(
+      `INSERT INTO daily_counters (truck_id, business_date, last_no) VALUES ($1, ${TODAY_SQL}, 1)
+       ON CONFLICT (truck_id, business_date) DO UPDATE SET last_no = daily_counters.last_no + 1
+       RETURNING business_date, last_no`,
+      [TRUCK_ID]
+    );
+    const { business_date, last_no } = counter[0];
+
+    const { rows: orderRows } = await client.query(
+      `INSERT INTO orders (truck_id, business_date, order_no, channel, status, payment_method, payment_status, total_amount)
+       VALUES ($1, $2, $3, $4, 'RECEIVED', $5, 'PAID', $6)
+       RETURNING id, business_date, order_no, channel, status, payment_method, payment_status, total_amount, created_at`,
+      [TRUCK_ID, business_date, last_no, channel, paymentMethod, total]
+    );
+    const order = orderRows[0];
+    order.items = [];
+    for (const m of menus) {
+      const qty = qtyByMenu.get(m.id);
+      await client.query(
+        'INSERT INTO order_items (order_id, menu_id, menu_name, unit_price, quantity) VALUES ($1, $2, $3, $4, $5)',
+        [order.id, m.id, m.name, m.price, qty]
+      );
+      order.items.push({ name: m.name, qty, price: m.price });
+    }
+    await client.query('COMMIT');
+    console.log(`[order] #${order.order_no} ${channel} ${total}원`);
+    return order;
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+// ---------- 화면 ----------
+
+app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
+app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.html')));
+app.get('/architecture', (req, res) => res.sendFile(path.join(__dirname, 'public', 'architecture.html')));
+
+app.use('/api', (req, res) => res.status(404).json({ error: '없는 API입니다.' }));
+
+app.use((err, req, res, next) => {
+  if (err instanceof HttpError) return res.status(err.status).json({ error: err.message, ...(err.extra || {}) });
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ error: '요청 형식이 올바르지 않습니다.' });
+  console.error('[error]', err);
+  res.status(500).json({ error: '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.' });
+});
+
+initWithRetry()
+  .then(() => app.listen(PORT, () => console.log(`[server] http://0.0.0.0:${PORT} 에서 실행 중`)))
+  .catch((e) => {
+    console.error('[server] 데이터베이스 초기화 실패로 종료합니다.', e);
+    process.exit(1);
+  });

@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>푸드트럭 운영자</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  header {
+    background: #2b2622; color: #fff; padding: 12px 18px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    position: sticky; top: 0; z-index: 50;
+  }
+  header h1 { margin: 0; font-size: 18px; }
+  header .clock { opacity: .75; font-size: 14px; }
+  header nav { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+  header nav button { background: transparent; color: rgba(255,255,255,.7); padding: 8px 14px; font-weight: 700; }
+  header nav button.active { background: var(--brand); color: #fff; }
+  main { padding: 16px; max-width: 1400px; margin: 0 auto; }
+
+  .layout { display: grid; grid-template-columns: 380px 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+  .panel { padding: 16px; }
+  .panel h2 { margin: 0 0 12px; font-size: 17px; display: flex; align-items: center; gap: 8px; }
+
+  /* 현장 주문 (POS) */
+  .pos-menus { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .pos-menus button {
+    background: #fbf8f3; border: 1px solid var(--line); padding: 12px 8px; text-align: left; min-height: 74px;
+  }
+  .pos-menus button:hover:not(:disabled) { border-color: var(--brand); }
+  .pos-menus .e { font-size: 22px; }
+  .pos-menus .n { font-weight: 800; display: block; font-size: 14px; }
+  .pos-menus .p { font-size: 13px; color: var(--muted); }
+  .pos-cart { margin: 12px 0; border-top: 1px dashed var(--line); padding-top: 8px; min-height: 40px; }
+  .pos-line { display: flex; align-items: center; gap: 6px; padding: 4px 0; font-size: 14px; }
+  .pos-line .nm { flex: 1; }
+  .pos-line button { width: 28px; height: 28px; background: #f1ece4; font-weight: 800; }
+  .pos-total { display: flex; justify-content: space-between; font-weight: 900; font-size: 18px; margin: 6px 0 10px; }
+  .paym { display: flex; gap: 6px; margin-bottom: 10px; }
+  .paym label {
+    flex: 1; border: 1px solid var(--line); border-radius: 10px; padding: 9px 4px; text-align: center; font-size: 13px; font-weight: 700; cursor: pointer;
+  }
+  .paym input { display: none; }
+  .paym label:has(input:checked) { border-color: var(--brand); background: #fff4e6; color: var(--brand-dark); }
+  .confirm { display: flex; gap: 8px; align-items: center; font-size: 14px; margin-bottom: 10px; }
+
+  /* 주문 목록 */
+  .board-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .counts { display: flex; gap: 6px; }
+  .counts span { padding: 6px 10px; border-radius: 10px; font-weight: 800; font-size: 13px; }
+  .filter { margin-left: auto; display: flex; gap: 4px; }
+  .filter button { padding: 7px 12px; background: #ece7de; font-weight: 700; font-size: 13px; }
+  .filter button.active { background: #2b2622; color: #fff; }
+  .order {
+    display: grid; grid-template-columns: 74px 1fr auto; gap: 12px; align-items: center;
+    padding: 12px 14px; margin-bottom: 8px; border-left: 6px solid var(--line);
+  }
+  .order.RECEIVED { border-left-color: #fab005; }
+  .order.COOKING { border-left-color: var(--info); }
+  .order.DONE { border-left-color: var(--ok); opacity: .6; }
+  .order.new { animation: flash 1s ease-in-out 3; }
+  @keyframes flash { 50% { background: #fff3bf; } }
+  .order .no { font-size: 30px; font-weight: 900; text-align: center; line-height: 1; }
+  .order .no small { display: block; font-size: 11px; color: var(--muted); font-weight: 600; margin-top: 4px; }
+  .order .meta { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .order .items { font-weight: 700; font-size: 15px; }
+  .order .act { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+  .order .act .btn { padding: 10px 14px; min-width: 104px; }
+  .btn.cook { background: var(--info); }
+  .btn.done { background: var(--ok); }
+  .empty { text-align: center; padding: 30px; color: var(--muted); }
+
+  /* 메뉴 관리 */
+  .menu-row { display: flex; align-items: center; gap: 14px; padding: 14px 16px; margin-bottom: 8px; }
+  .menu-row .e { font-size: 30px; }
+  .menu-row .info { flex: 1; }
+  .switch { position: relative; width: 120px; height: 40px; border-radius: 999px; font-weight: 800; color: #fff; }
+  .switch.on { background: var(--ok); }
+  .switch.off { background: var(--danger); }
+
+  /* 영업 내역 */
+  .hist-ctrl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+  .hist-ctrl select, .hist-ctrl input { padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .stat { padding: 14px; }
+  .stat .k { font-size: 12px; color: var(--muted); font-weight: 700; }
+  .stat .v { font-size: 22px; font-weight: 900; margin-top: 4px; }
+  .stat .s { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .warn { background: #fff4e6; border: 1px solid #ffc078; color: #a34a00; padding: 10px 14px; border-radius: 10px; margin-bottom: 14px; font-weight: 700; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { padding: 9px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  th { background: #faf7f2; font-size: 12px; color: var(--muted); }
+  td.r, th.r { text-align: right; }
+  .table-wrap { overflow-x: auto; padding: 0; }
+
+  /* 로그인 */
+  #login { position: fixed; inset: 0; background: #2b2622; z-index: 999; display: flex; align-items: center; justify-content: center; }
+  #login .box { background: #fff; padding: 28px; border-radius: 18px; width: 320px; text-align: center; }
+  #login input { width: 100%; padding: 14px; font-size: 22px; text-align: center; letter-spacing: 8px; border: 1px solid var(--line); border-radius: 10px; margin: 12px 0; }
+  .issued { text-align: center; }
+  .issued .big { font-size: 72px; font-weight: 900; color: var(--brand); line-height: 1.1; }
+</style>
+</head>
+<body>
+
+<div id="login">
+  <form class="box" id="loginForm">
+    <div style="font-size:40px">🚚</div>
+    <h2 style="margin:6px 0 0">운영자 화면</h2>
+    <p class="muted" style="font-size:13px;margin:6px 0 0">운영자 PIN을 입력하세요</p>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" autofocus>
+    <button class="btn block" type="submit">입장</button>
+  </form>
+</div>
+
+<header>
+  <h1 id="truckName">🚚 푸드트럭 운영</h1>
+  <span class="clock" id="clock"></span>
+  <nav>
+    <button data-tab="orders" class="active">주문 접수·관리</button>
+    <button data-tab="menus">메뉴·품절</button>
+    <button data-tab="history">영업 내역</button>
+    <button id="soundBtn" title="새 주문 알림음">🔔 알림 켜짐</button>
+  </nav>
+</header>
+
+<main>
+  <!-- 주문 접수·관리 -->
+  <section id="tab-orders" class="layout">
+    <div class="card panel">
+      <h2>🧾 현장 주문 입력</h2>
+      <div class="pos-menus" id="posMenus"></div>
+      <div class="pos-cart" id="posCart"></div>
+      <div class="pos-total"><span>합계</span><span class="price" id="posTotal">0원</span></div>
+      <div class="paym">
+        <label><input type="radio" name="pay" value="CARD_POS" checked>💳 카드(POS)</label>
+        <label><input type="radio" name="pay" value="BANK_TRANSFER">🏦 계좌이체</label>
+        <label><input type="radio" name="pay" value="CASH">💵 현금</label>
+      </div>
+      <label class="confirm"><input type="checkbox" id="payConfirm"> 결제를 확인했습니다 (POS 승인 / 입금 확인)</label>
+      <button class="btn block" id="posSubmit" disabled>현장 주문 접수</button>
+      <p class="muted" style="font-size:12px;margin:8px 0 0">※ 결제는 휴대용 POS·계좌이체로 받고, 여기서는 결제 수단과 확인 여부만 기록합니다.</p>
+    </div>
+
+    <div>
+      <div class="board-head">
+        <h2 style="margin:0;font-size:17px">📋 오늘 주문 (접수 순)</h2>
+        <div class="counts">
+          <span class="badge RECEIVED" id="cntR">접수 0</span>
+          <span class="badge COOKING" id="cntC">조리중 0</span>
+          <span class="badge DONE" id="cntD">완료 0</span>
+        </div>
+        <div class="filter">
+          <button data-filter="active" class="active">진행중</button>
+          <button data-filter="all">전체</button>
+        </div>
+      </div>
+      <div id="orderList"><div class="empty">불러오는 중…</div></div>
+    </div>
+  </section>
+
+  <!-- 메뉴·품절 -->
+  <section id="tab-menus" class="hidden" style="max-width:720px">
+    <p class="muted">재료가 떨어지면 <b>품절</b>로 바꾸세요. 손님 화면에 바로 품절로 표시되고 해당 메뉴는 주문할 수 없습니다.</p>
+    <div id="menuAdmin"></div>
+  </section>
+
+  <!-- 영업 내역 -->
+  <section id="tab-history" class="hidden">
+    <div class="hist-ctrl">
+      <b>영업일</b>
+      <select id="histDates"></select>
+      <input type="date" id="histDate">
+      <button class="btn secondary" id="histLoad">조회</button>
+      <button class="btn ghost" id="csvBtn">CSV 다운로드</button>
+    </div>
+    <div id="histBody"></div>
+  </section>
+</main>
+
+<div class="modal-back hidden" id="issuedModal">
+  <div class="modal issued">
+    <p class="muted" style="margin:0">현장 주문 접수 완료 · 손님께 번호를 안내하세요</p>
+    <div class="big" id="issuedNo">0</div>
+    <div id="issuedItems" style="margin:8px 0 16px"></div>
+    <button class="btn block" id="issuedClose">확인</button>
+  </div>
+</div>
+
+<script>
+const STATUS_LABEL = { RECEIVED: '접수', COOKING: '조리중', DONE: '완료' };
+const PAY_LABEL = { CARD_POS: '카드(POS)', BANK_TRANSFER: '계좌이체', CASH: '현금', MOBILE_PAY: '앱 결제' };
+const CH_LABEL = { ONSITE: '현장', MOBILE: '모바일' };
+const won = (n) => Number(n).toLocaleString('ko-KR') + '원';
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = (id) => document.getElementById(id);
+const hm = (t) => t ? new Date(t).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) : '-';
+
+let pin = sessionStorage.getItem('ft_pin') || '';
+let menus = [];
+const posCart = new Map();
+let orders = [];
+let filter = 'active';
+let knownIds = null;
+let soundOn = true;
+let histData = null;
+let pollTimer = null;
+
+function toast(msg, isError) {
+  const t = document.createElement('div');
+  t.className = 'toast' + (isError ? ' error' : '');
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 3200);
+}
+
+async function api(url, opts = {}) {
+  const res = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json', 'x-admin-pin': pin } });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) { logout(); throw new Error(data.error || '인증이 필요합니다.'); }
+  if (!res.ok) { const e = new Error(data.error || '요청에 실패했습니다.'); e.status = res.status; throw e; }
+  return data;
+}
+
+// ---------- 로그인 ----------
+function logout() {
+  sessionStorage.removeItem('ft_pin');
+  pin = '';
+  clearInterval(pollTimer);
+  $('login').classList.remove('hidden');
+}
+$('loginForm').onsubmit = async (e) => {
+  e.preventDefault();
+  pin = $('pin').value.trim();
+  try {
+    await api('/api/admin/verify');
+    sessionStorage.setItem('ft_pin', pin);
+    $('login').classList.add('hidden');
+    startApp();
+  } catch (err) { toast('PIN이 올바르지 않습니다.', true); $('pin').value = ''; }
+};
+
+// ---------- 알림음 ----------
+let audioCtx = null;
+function beep() {
+  if (!soundOn) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    [0, 0.22].forEach((delay) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination);
+      g.gain.setValueAtTime(0.25, audioCtx.currentTime + delay);
+      g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + delay + 0.18);
+      o.start(audioCtx.currentTime + delay); o.stop(audioCtx.currentTime + delay + 0.2);
+    });
+  } catch {}
+}
+$('soundBtn').onclick = () => {
+  soundOn = !soundOn;
+  $('soundBtn').textContent = soundOn ? '🔔 알림 켜짐' : '🔕 알림 꺼짐';
+  if (soundOn) beep();
+};
+
+// ---------- 탭 ----------
+document.querySelectorAll('header nav [data-tab]').forEach((b) => b.onclick = () => {
+  document.querySelectorAll('header nav [data-tab]').forEach((x) => x.classList.toggle('active', x === b));
+  ['orders', 'menus', 'history'].forEach((t) => $('tab-' + t).classList.toggle('hidden', t !== b.dataset.tab));
+  if (b.dataset.tab === 'history') loadHistory();
+  if (b.dataset.tab === 'menus') renderMenuAdmin();
+});
+
+// ---------- 메뉴 / 품절 ----------
+async function loadMenus() {
+  menus = await api('/api/menus');
+  for (const m of menus) if (m.sold_out) posCart.delete(m.id);
+  renderPos();
+  if (!$('tab-menus').classList.contains('hidden')) renderMenuAdmin();
+}
+
+function renderMenuAdmin() {
+  $('menuAdmin').innerHTML = menus.map((m) => `
+    <div class="card menu-row">
+      <span class="e">${esc(m.emoji)}</span>
+      <div class="info"><b>${esc(m.name)}</b><div class="muted" style="font-size:13px">${won(m.price)}</div></div>
+      <button class="switch ${m.sold_out ? 'off' : 'on'}" data-menu="${m.id}" data-sold="${m.sold_out}">
+        ${m.sold_out ? '품절' : '판매중'}
+      </button>
+    </div>`).join('');
+}
+$('menuAdmin').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-menu]');
+  if (!b) return;
+  const toSoldOut = b.dataset.sold !== 'true';
+  const m = menus.find((x) => x.id === Number(b.dataset.menu));
+  if (toSoldOut && !confirm(`'${m.name}'을(를) 품절 처리할까요?\n손님 화면에서 바로 주문할 수 없게 됩니다.`)) return;
+  b.disabled = true;
+  try {
+    await api(`/api/admin/menus/${b.dataset.menu}`, { method: 'PATCH', body: JSON.stringify({ soldOut: toSoldOut }) });
+    toast(`${m.name}: ${toSoldOut ? '품절 처리됨' : '판매 재개'}`);
+    await loadMenus();
+    renderMenuAdmin();
+  } catch (err) { toast(err.message, true); b.disabled = false; }
+});
+
+// ---------- 현장 주문 (POS) ----------
+function renderPos() {
+  $('posMenus').innerHTML = menus.map((m) => `
+    <button data-add="${m.id}" ${m.sold_out ? 'disabled' : ''}>
+      <span class="e">${esc(m.emoji)}</span>
+      <span class="n">${esc(m.name)}</span>
+      <span class="p">${m.sold_out ? '품절' : won(m.price)}</span>
+    </button>`).join('');
+  const lines = [...posCart.entries()].map(([id, q]) => ({ m: menus.find((x) => x.id === id), q })).filter((l) => l.m);
+  $('posCart').innerHTML = lines.length ? lines.map((l) => `
+    <div class="pos-line">
+      <span class="nm">${esc(l.m.name)}</span>
+      <button data-dec="${l.m.id}">−</button><b>${l.q}</b><button data-inc="${l.m.id}">+</button>
+      <span class="price" style="width:72px;text-align:right">${won(l.m.price * l.q)}</span>
+    </div>`).join('') : '<div class="muted" style="font-size:13px;padding:8px 0">메뉴를 눌러 담으세요</div>';
+  $('posTotal').textContent = won(lines.reduce((s, l) => s + l.m.price * l.q, 0));
+  $('posSubmit').disabled = !lines.length || !$('payConfirm').checked;
+}
+document.querySelector('#tab-orders .panel').addEventListener('click', (e) => {
+  const add = e.target.closest('[data-add]'), inc = e.target.closest('[data-inc]'), dec = e.target.closest('[data-dec]');
+  const el = add || inc || dec;
+  if (!el) return;
+  const id = Number(el.dataset.add || el.dataset.inc || el.dataset.dec);
+  const q = (posCart.get(id) || 0) + (dec ? -1 : 1);
+  if (q > 20) return toast('메뉴당 최대 20개까지 가능합니다.', true);
+  if (q <= 0) posCart.delete(id); else posCart.set(id, q);
+  renderPos();
+});
+$('payConfirm').onchange = renderPos;
+
+$('posSubmit').onclick = async () => {
+  const btn = $('posSubmit');
+  btn.disabled = true;
+  try {
+    const order = await api('/api/admin/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        paymentMethod: document.querySelector('input[name=pay]:checked').value,
+        items: [...posCart.entries()].map(([menuId, qty]) => ({ menuId, qty })),
+      }),
+    });
+    posCart.clear();
+    $('payConfirm').checked = false;
+    renderPos();
+    knownIds && knownIds.add(order.id); // 내가 넣은 주문은 알림음 제외
+    $('issuedNo').textContent = order.order_no;
+    $('issuedItems').innerHTML = order.items.map((i) => `${esc(i.name)} × ${i.qty}`).join('<br>') +
+      `<div style="margin-top:6px;font-weight:800">${won(order.total_amount)} · ${PAY_LABEL[order.payment_method]}</div>`;
+    $('issuedModal').classList.remove('hidden');
+    loadOrders();
+  } catch (err) {
+    toast(err.message, true);
+    if (err.status === 409) loadMenus();
+    renderPos();
+  }
+};
+$('issuedClose').onclick = () => $('issuedModal').classList.add('hidden');
+
+// ---------- 주문 목록 ----------
+async function loadOrders() {
+  try {
+    orders = await api('/api/admin/orders');
+  } catch (e) { return; }
+  const ids = new Set(orders.map((o) => o.id));
+  let newIds = [];
+  if (knownIds) {
+    newIds = orders.filter((o) => !knownIds.has(o.id)).map((o) => o.id);
+    if (newIds.length) { beep(); toast(`새 주문 ${newIds.length}건이 들어왔습니다`); }
+  }
+  knownIds = ids;
+  renderOrders(newIds);
+}
+
+function renderOrders(newIds = []) {
+  const c = { RECEIVED: 0, COOKING: 0, DONE: 0 };
+  orders.forEach((o) => c[o.status]++);
+  $('cntR').textContent = `접수 ${c.RECEIVED}`;
+  $('cntC').textContent = `조리중 ${c.COOKING}`;
+  $('cntD').textContent = `완료 ${c.DONE}`;
+  const list = filter === 'active' ? orders.filter((o) => o.status !== 'DONE') : orders;
+  if (!list.length) {
+    $('orderList').innerHTML = `<div class="card empty">${filter === 'active' ? '진행 중인 주문이 없습니다 👍' : '오늘 주문이 아직 없습니다'}</div>`;
+    return;
+  }
+  const now = Date.now();
+  $('orderList').innerHTML = list.map((o) => {
+    const mins = Math.floor((now - new Date(o.created_at)) / 60000);
+    const action = o.status === 'RECEIVED'
+      ? `<button class="btn cook" data-status="COOKING" data-id="${o.id}">조리 시작 ▶</button>`
+      : o.status === 'COOKING'
+        ? `<button class="btn done" data-status="DONE" data-id="${o.id}">완료 처리 ✓</button>`
+        : `<span class="muted" style="font-size:12px">완료 ${hm(o.done_at)}</span>`;
+    return `
+    <div class="card order ${o.status} ${newIds.includes(o.id) ? 'new' : ''}">
+      <div class="no">${o.order_no}<small>주문번호</small></div>
+      <div>
+        <div><span class="badge ${o.channel}">${CH_LABEL[o.channel]}</span> <span class="badge ${o.status}">${STATUS_LABEL[o.status]}</span></div>
+        <div class="items" style="margin-top:5px">${o.items.map((i) => `${esc(i.name)} ×${i.qty}`).join(', ')}</div>
+        <div class="meta">${hm(o.created_at)} 접수${o.status !== 'DONE' ? ` · ${mins}분 경과` : ''} · ${won(o.total_amount)} · ${PAY_LABEL[o.payment_method] || o.payment_method} 결제완료</div>
+      </div>
+      <div class="act">${action}</div>
+    </div>`;
+  }).join('');
+}
+
+document.querySelectorAll('.filter button').forEach((b) => b.onclick = () => {
+  filter = b.dataset.filter;
+  document.querySelectorAll('.filter button').forEach((x) => x.classList.toggle('active', x === b));
+  renderOrders();
+});
+
+$('orderList').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-status]');
+  if (!b) return;
+  b.disabled = true;
+  try {
+    await api(`/api/admin/orders/${b.dataset.id}/status`, { method: 'PATCH', body: JSON.stringify({ status: b.dataset.status }) });
+  } catch (err) { toast(err.message, true); }
+  loadOrders();
+});
+
+// ---------- 영업 내역 ----------
+async function loadHistory(date) {
+  const q = date ? `?date=${date}` : '';
+  try {
+    const [summary, list] = await Promise.all([api('/api/admin/summary' + q), api('/api/admin/orders' + q)]);
+    histData = { summary, list };
+    const sel = $('histDates');
+    const cur = summary.business_date;
+    const dates = summary.dates.some((d) => d.business_date === cur) ? summary.dates : [{ business_date: cur, orders: 0 }, ...summary.dates];
+    sel.innerHTML = dates.map((d) => `<option value="${d.business_date}" ${d.business_date === cur ? 'selected' : ''}>${d.business_date} (${d.orders}건)</option>`).join('');
+    $('histDate').value = cur;
+    renderHistory();
+  } catch (err) { toast(err.message, true); }
+}
+$('histDates').onchange = () => loadHistory($('histDates').value);
+$('histLoad').onclick = () => loadHistory($('histDate').value);
+
+function renderHistory() {
+  const { summary: s, list } = histData;
+  $('histBody').innerHTML = `
+    ${s.open_orders > 0 ? `<div class="warn">⚠️ 완료 처리되지 않은 주문이 ${s.open_orders}건 있습니다. 빠뜨린 주문이 없는지 확인하세요.</div>` : ''}
+    <div class="stats">
+      <div class="card stat"><div class="k">총 주문</div><div class="v">${s.total_orders}건</div><div class="s">완료 ${s.done_orders} · 미완료 ${s.open_orders}</div></div>
+      <div class="card stat"><div class="k">총 매출</div><div class="v">${won(s.revenue)}</div></div>
+      <div class="card stat"><div class="k">현장 주문</div><div class="v">${s.onsite_orders}건</div><div class="s">${won(s.onsite_revenue)}</div></div>
+      <div class="card stat"><div class="k">모바일 주문</div><div class="v">${s.mobile_orders}건</div><div class="s">${won(s.mobile_revenue)}</div></div>
+    </div>
+    <div class="card table-wrap" style="margin-bottom:14px">
+      <table>
+        <thead><tr><th>메뉴</th><th class="r">판매 수량</th><th class="r">매출</th></tr></thead>
+        <tbody>${s.by_menu.length ? s.by_menu.map((m) => `<tr><td>${esc(m.menu_name)}</td><td class="r">${m.qty}</td><td class="r">${won(m.amount)}</td></tr>`).join('') : '<tr><td colspan="3" class="muted">판매 내역 없음</td></tr>'}</tbody>
+      </table>
+    </div>
+    <div class="card table-wrap">
+      <table>
+        <thead><tr><th>번호</th><th>접수</th><th>경로</th><th>메뉴</th><th class="r">금액</th><th>결제</th><th>최종 상태</th><th>조리 시작</th><th>완료</th></tr></thead>
+        <tbody>${list.length ? list.map((o) => `
+          <tr>
+            <td><b>${o.order_no}</b></td><td>${hm(o.created_at)}</td>
+            <td><span class="badge ${o.channel}">${CH_LABEL[o.channel]}</span></td>
+            <td>${o.items.map((i) => `${esc(i.name)} ×${i.qty}`).join('<br>')}</td>
+            <td class="r">${won(o.total_amount)}</td><td>${PAY_LABEL[o.payment_method] || o.payment_method}</td>
+            <td><span class="badge ${o.status}">${STATUS_LABEL[o.status]}</span></td>
+            <td>${hm(o.cooking_at)}</td><td>${hm(o.done_at)}</td>
+          </tr>`).join('') : '<tr><td colspan="9" class="muted">이 날짜의 주문이 없습니다</td></tr>'}</tbody>
+      </table>
+    </div>`;
+}
+
+$('csvBtn').onclick = () => {
+  if (!histData) return;
+  const rows = [['영업일', '주문번호', '접수시각', '경로', '메뉴', '금액', '결제수단', '최종상태', '조리시작', '완료시각']];
+  histData.list.forEach((o) => rows.push([
+    o.business_date, o.order_no, hm(o.created_at), CH_LABEL[o.channel],
+    o.items.map((i) => `${i.name} x${i.qty}`).join(' / '), o.total_amount,
+    PAY_LABEL[o.payment_method] || o.payment_method, STATUS_LABEL[o.status], hm(o.cooking_at), hm(o.done_at),
+  ]));
+  const csv = '﻿' + rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = `주문내역_${histData.summary.business_date}.csv`;
+  a.click();
+};
+
+// ---------- 시작 ----------
+function tickClock() {
+  $('clock').textContent = new Date().toLocaleString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
+async function startApp() {
+  tickClock();
+  setInterval(tickClock, 30000);
+  try {
+    const t = await api('/api/truck');
+    $('truckName').textContent = '🚚 ' + t.name + ' 운영';
+  } catch {}
+  await loadMenus().catch((e) => toast(e.message, true));
+  await loadOrders();
+  clearInterval(pollTimer);
+  pollTimer = setInterval(() => { loadOrders(); loadMenus().catch(() => {}); }, 3000);
+}
+
+if (pin) {
+  api('/api/admin/verify').then(() => { $('login').classList.add('hidden'); startApp(); }).catch(() => {});
+}
+</script>
+</body>
+</html>

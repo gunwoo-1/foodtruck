@@ -1,0 +1,17 @@
+{
+  "name": "foodtruck",
+  "version": "1.0.0",
+  "description": "푸드트럭 통합 운영 서비스 (손님 모바일 주문 + 운영자 주문 관리)",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "pg": "^8.13.1"
+  }
+}

@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#e8590c">
+<title>푸드트럭 모바일 주문</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  body { padding-bottom: 110px; }
+  header {
+    position: sticky; top: 0; z-index: 50; background: var(--brand); color: #fff;
+    padding: 14px 16px 0; box-shadow: 0 2px 10px rgba(0,0,0,.12);
+  }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 2px 0 10px; font-size: 13px; opacity: .9; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs button {
+    flex: 1; padding: 11px 0; background: transparent; color: rgba(255,255,255,.75);
+    border-radius: 0; border-bottom: 3px solid transparent; font-weight: 700;
+  }
+  .tabs button.active { color: #fff; border-bottom-color: #fff; }
+  main { max-width: 560px; margin: 0 auto; padding: 14px; }
+
+  .menu-item { display: flex; gap: 12px; padding: 14px; margin-bottom: 10px; align-items: center; }
+  .menu-item .emoji { font-size: 40px; width: 56px; text-align: center; flex-shrink: 0; }
+  .menu-item .info { flex: 1; min-width: 0; }
+  .menu-item h3 { margin: 0 0 3px; font-size: 16px; }
+  .menu-item .desc { font-size: 13px; color: var(--muted); margin: 0 0 6px; }
+  .menu-item .price { font-weight: 800; }
+  .menu-item.soldout { opacity: .55; }
+  .menu-item.soldout .emoji { filter: grayscale(1); }
+  .qty { display: flex; align-items: center; gap: 8px; }
+  .qty button { width: 34px; height: 34px; background: #f1ece4; font-size: 18px; font-weight: 800; }
+  .qty span { min-width: 18px; text-align: center; font-weight: 800; }
+
+  .cartbar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; background: #fff;
+    border-top: 1px solid var(--line); padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
+  }
+  .cartbar .inner { max-width: 560px; margin: 0 auto; display: flex; gap: 12px; align-items: center; }
+  .cartbar .sum { flex: 1; }
+  .cartbar .sum b { font-size: 18px; }
+
+  .notice { padding: 12px 14px; font-size: 13px; margin-bottom: 12px; background: #fff8f0; border-color: #ffd8a8; }
+
+  .lookup { display: flex; gap: 8px; margin-bottom: 12px; }
+  .lookup input {
+    flex: 1; padding: 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 18px;
+  }
+  .mine { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  .mine button { background: #fff; border: 1px solid var(--line); padding: 7px 12px; border-radius: 999px; font-weight: 700; }
+
+  .tracker { padding: 20px 18px; text-align: center; }
+  .tracker .no-label { font-size: 13px; color: var(--muted); }
+  .tracker .no { font-size: 56px; font-weight: 900; color: var(--brand); line-height: 1.1; margin: 2px 0 6px; }
+  .steps { display: flex; margin: 18px 0 14px; position: relative; }
+  .steps::before { content: ''; position: absolute; top: 16px; left: 16%; right: 16%; height: 3px; background: var(--line); }
+  .step { flex: 1; position: relative; font-size: 13px; color: var(--muted); font-weight: 700; }
+  .step .dot {
+    width: 34px; height: 34px; border-radius: 50%; background: #fff; border: 3px solid var(--line);
+    margin: 0 auto 6px; display: flex; align-items: center; justify-content: center; font-size: 15px;
+  }
+  .step.on { color: var(--text); }
+  .step.on .dot { border-color: var(--brand); background: var(--brand); color: #fff; }
+  .status-msg { font-size: 17px; font-weight: 800; margin: 6px 0; }
+  .status-msg.done { color: var(--ok); }
+  .items-list { text-align: left; border-top: 1px dashed var(--line); margin-top: 14px; padding-top: 12px; font-size: 14px; }
+  .items-list div { display: flex; justify-content: space-between; padding: 3px 0; }
+  .done-banner {
+    background: var(--ok); color: #fff; border-radius: 12px; padding: 14px; font-weight: 800; font-size: 17px;
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+  @keyframes pulse { 50% { transform: scale(1.03); } }
+
+  .checkout-line { display: flex; justify-content: space-between; padding: 6px 0; }
+  .pay-box { border: 2px solid var(--brand); border-radius: 12px; padding: 12px 14px; margin: 14px 0; }
+  .pay-box small { color: var(--muted); display: block; margin-top: 4px; }
+  .total-line { display: flex; justify-content: space-between; font-size: 18px; font-weight: 900; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 6px; }
+  .empty { text-align: center; padding: 40px 0; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="truckName">푸드트럭</h1>
+  <p>줄 서지 말고 휴대폰으로 주문하세요 · 준비되면 화면으로 알려드려요</p>
+  <nav class="tabs">
+    <button id="tabMenu" class="active">메뉴 주문</button>
+    <button id="tabStatus">주문 상태 확인</button>
+  </nav>
+</header>
+
+<main>
+  <!-- 메뉴 주문 -->
+  <section id="menuView">
+    <div id="menuList"><div class="empty">메뉴를 불러오는 중…</div></div>
+  </section>
+
+  <!-- 주문 상태 확인 -->
+  <section id="statusView" class="hidden">
+    <form class="lookup" id="lookupForm">
+      <input id="lookupNo" type="number" inputmode="numeric" min="1" placeholder="주문 번호 입력 (예: 12)">
+      <button class="btn" type="submit">조회</button>
+    </form>
+    <div id="myOrders" class="mine"></div>
+    <div id="tracker"></div>
+  </section>
+</main>
+
+<div class="cartbar" id="cartbar">
+  <div class="inner">
+    <div class="sum"><span class="muted" id="cartCount">담은 메뉴 없음</span><br><b class="price" id="cartTotal">0원</b></div>
+    <button class="btn" id="checkoutBtn" disabled>주문하기</button>
+  </div>
+</div>
+
+<div class="modal-back hidden" id="checkoutModal">
+  <div class="modal">
+    <h2 style="margin:0 0 10px">주문 확인</h2>
+    <div id="checkoutLines"></div>
+    <div class="pay-box">
+      <b>💳 결제 수단: 앱 간편결제</b>
+      <small>※ 시험용 서비스로 실제 결제는 이루어지지 않습니다. (결제 단계 흐름만 구현)</small>
+    </div>
+    <button class="btn block" id="payBtn">결제하고 주문하기</button>
+    <button class="btn ghost block" id="cancelCheckout" style="margin-top:8px">계속 담기</button>
+  </div>
+</div>
+
+<script>
+const STATUS_LABEL = { RECEIVED: '접수', COOKING: '조리중', DONE: '완료' };
+const won = (n) => Number(n).toLocaleString('ko-KR') + '원';
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = (id) => document.getElementById(id);
+
+let menus = [];
+const cart = new Map();          // menuId -> qty
+let today = null;
+let tracking = null;             // { no, date }
+let trackTimer = null;
+let lastTrackedStatus = null;
+
+function toast(msg, isError) {
+  const t = document.createElement('div');
+  t.className = 'toast' + (isError ? ' error' : '');
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 3200);
+}
+
+async function api(url, opts = {}) {
+  const res = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opts });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { const e = new Error(data.error || '요청에 실패했습니다.'); e.status = res.status; e.data = data; throw e; }
+  return data;
+}
+
+// ---------- 내 주문 기록 (이 휴대폰에 저장) ----------
+function loadMine() {
+  try { return JSON.parse(localStorage.getItem('ft_my_orders') || '[]'); } catch { return []; }
+}
+function saveMine(order) {
+  const list = loadMine().filter((o) => !(o.no === order.order_no && o.date === order.business_date));
+  list.unshift({ no: order.order_no, date: order.business_date });
+  localStorage.setItem('ft_my_orders', JSON.stringify(list.slice(0, 10)));
+}
+
+// ---------- 메뉴 ----------
+async function loadMenus() {
+  try {
+    menus = await api('/api/menus');
+    // 담아둔 메뉴가 품절되면 장바구니에서 제거
+    const removed = [];
+    for (const m of menus) if (m.sold_out && cart.has(m.id)) { cart.delete(m.id); removed.push(m.name); }
+    if (removed.length) toast(`품절되어 장바구니에서 뺐어요: ${removed.join(', ')}`, true);
+    renderMenus();
+    renderCart();
+  } catch (e) {
+    if (!menus.length) $('menuList').innerHTML = '<div class="empty">메뉴를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</div>';
+  }
+}
+
+function renderMenus() {
+  if (!menus.length) { $('menuList').innerHTML = '<div class="empty">등록된 메뉴가 없습니다.</div>'; return; }
+  $('menuList').innerHTML = menus.map((m) => {
+    const q = cart.get(m.id) || 0;
+    return `
+    <div class="card menu-item ${m.sold_out ? 'soldout' : ''}">
+      <div class="emoji">${esc(m.emoji)}</div>
+      <div class="info">
+        <h3>${esc(m.name)} ${m.sold_out ? '<span class="badge soldout">품절</span>' : ''}</h3>
+        <p class="desc">${esc(m.description)}</p>
+        <span class="price">${won(m.price)}</span>
+      </div>
+      ${m.sold_out
+        ? '<span class="muted" style="font-size:13px;font-weight:700">주문 불가</span>'
+        : `<div class="qty">
+             <button data-dec="${m.id}" ${q === 0 ? 'disabled' : ''} aria-label="빼기">−</button>
+             <span>${q}</span>
+             <button data-inc="${m.id}" aria-label="담기">+</button>
+           </div>`}
+    </div>`;
+  }).join('');
+}
+
+$('menuList').addEventListener('click', (e) => {
+  const inc = e.target.closest('[data-inc]'), dec = e.target.closest('[data-dec]');
+  if (!inc && !dec) return;
+  const id = Number((inc || dec).dataset.inc || (inc || dec).dataset.dec);
+  const m = menus.find((x) => x.id === id);
+  if (!m || m.sold_out) return;
+  const q = (cart.get(id) || 0) + (inc ? 1 : -1);
+  if (q > 20) return toast('메뉴당 최대 20개까지 주문할 수 있어요.', true);
+  if (q <= 0) cart.delete(id); else cart.set(id, q);
+  renderMenus(); renderCart();
+});
+
+function cartLines() {
+  return [...cart.entries()].map(([id, qty]) => ({ menu: menus.find((m) => m.id === id), qty })).filter((l) => l.menu);
+}
+
+function renderCart() {
+  const lines = cartLines();
+  const count = lines.reduce((s, l) => s + l.qty, 0);
+  const total = lines.reduce((s, l) => s + l.qty * l.menu.price, 0);
+  $('cartCount').textContent = count ? `${count}개 담음` : '담은 메뉴 없음';
+  $('cartTotal').textContent = won(total);
+  $('checkoutBtn').disabled = count === 0;
+}
+
+// ---------- 결제 / 주문 ----------
+$('checkoutBtn').onclick = () => {
+  const lines = cartLines();
+  const total = lines.reduce((s, l) => s + l.qty * l.menu.price, 0);
+  $('checkoutLines').innerHTML = lines.map((l) =>
+    `<div class="checkout-line"><span>${esc(l.menu.name)} × ${l.qty}</span><span class="price">${won(l.qty * l.menu.price)}</span></div>`
+  ).join('') + `<div class="total-line"><span>결제 금액</span><span class="price">${won(total)}</span></div>`;
+  $('payBtn').textContent = `${won(total)} 결제하고 주문하기`;
+  $('payBtn').disabled = false;
+  $('checkoutModal').classList.remove('hidden');
+};
+$('cancelCheckout').onclick = () => $('checkoutModal').classList.add('hidden');
+
+$('payBtn').onclick = async () => {
+  const btn = $('payBtn');
+  btn.disabled = true;
+  btn.textContent = '결제 진행 중…';
+  await new Promise((r) => setTimeout(r, 700)); // 결제 승인 대기 흉내 (실제 PG 연동 자리)
+  try {
+    const order = await api('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        paymentMethod: 'MOBILE_PAY',
+        items: [...cart.entries()].map(([menuId, qty]) => ({ menuId, qty })),
+      }),
+    });
+    cart.clear();
+    saveMine(order);
+    $('checkoutModal').classList.add('hidden');
+    renderCart(); renderMenus();
+    toast(`주문 완료! 주문 번호 ${order.order_no}번`);
+    showTab('status');
+    track(order.order_no, order.business_date);
+  } catch (e) {
+    if (e.status === 409) {
+      $('checkoutModal').classList.add('hidden');
+      await loadMenus(); // 품절 메뉴 반영 + 장바구니 정리
+    }
+    toast(e.message, true);
+    btn.disabled = false;
+    btn.textContent = '다시 시도';
+  }
+};
+
+// ---------- 상태 조회 ----------
+function renderMine() {
+  const mine = loadMine().filter((o) => o.date === today);
+  $('myOrders').innerHTML = mine.length
+    ? '<span class="muted" style="font-size:13px;align-self:center">내 주문:</span>' +
+      mine.map((o) => `<button data-no="${o.no}">${o.no}번</button>`).join('')
+    : '';
+}
+$('myOrders').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-no]');
+  if (b) track(Number(b.dataset.no), today);
+});
+
+$('lookupForm').onsubmit = (e) => {
+  e.preventDefault();
+  const no = Number($('lookupNo').value);
+  if (!no) return toast('주문 번호를 입력해 주세요.', true);
+  track(no, today);
+};
+
+function track(no, date) {
+  tracking = { no, date };
+  lastTrackedStatus = null;
+  $('lookupNo').value = no;
+  refreshTracking();
+  clearInterval(trackTimer);
+  trackTimer = setInterval(refreshTracking, 4000);
+}
+
+async function refreshTracking() {
+  if (!tracking) return;
+  try {
+    const o = await api(`/api/orders/lookup?no=${tracking.no}` + (tracking.date ? `&date=${tracking.date}` : ''));
+    renderTracker(o);
+    if (lastTrackedStatus && lastTrackedStatus !== o.status && o.status === 'DONE' && navigator.vibrate) navigator.vibrate([200, 100, 200]);
+    lastTrackedStatus = o.status;
+    if (o.status === 'DONE') clearInterval(trackTimer);
+  } catch (e) {
+    clearInterval(trackTimer);
+    $('tracker').innerHTML = `<div class="card tracker"><p class="status-msg">${esc(e.message)}</p>
+      <p class="muted">주문 번호는 매일 1번부터 다시 시작합니다.</p></div>`;
+  }
+}
+
+function renderTracker(o) {
+  const order = ['RECEIVED', 'COOKING', 'DONE'];
+  const idx = order.indexOf(o.status);
+  const msg = {
+    RECEIVED: o.waiting_ahead > 0 ? `주문이 접수되었어요 · 앞에 ${o.waiting_ahead}건 대기 중` : '주문이 접수되었어요 · 곧 조리를 시작해요',
+    COOKING: '지금 조리하고 있어요 🔥',
+    DONE: '',
+  }[o.status];
+  const time = new Date(o.created_at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+  $('tracker').innerHTML = `
+    <div class="card tracker">
+      <div class="no-label">주문 번호 <span class="badge ${o.channel}">${o.channel === 'MOBILE' ? '모바일 주문' : '현장 주문'}</span></div>
+      <div class="no">${o.order_no}</div>
+      <div class="muted" style="font-size:13px">${esc(o.business_date)} ${time} 접수</div>
+      <div class="steps">
+        ${order.map((s, i) => `<div class="step ${i <= idx ? 'on' : ''}"><div class="dot">${i < idx ? '✓' : i + 1}</div>${STATUS_LABEL[s]}</div>`).join('')}
+      </div>
+      ${o.status === 'DONE'
+        ? '<div class="done-banner">음식이 준비되었어요! 트럭 앞에서 주문 번호를 말씀해 주세요 🙌</div>'
+        : `<p class="status-msg">${msg}</p><p class="muted" style="font-size:12px;margin:0">이 화면은 자동으로 새로고침됩니다.</p>`}
+      <div class="items-list">
+        ${o.items.map((i) => `<div><span>${esc(i.name)} × ${i.qty}</span><span class="price">${won(i.price * i.qty)}</span></div>`).join('')}
+        <div style="font-weight:800"><span>합계 (결제 완료)</span><span class="price">${won(o.total_amount)}</span></div>
+      </div>
+    </div>`;
+}
+
+// ---------- 탭 ----------
+function showTab(name) {
+  const isMenu = name === 'menu';
+  $('menuView').classList.toggle('hidden', !isMenu);
+  $('statusView').classList.toggle('hidden', isMenu);
+  $('cartbar').classList.toggle('hidden', !isMenu);
+  $('tabMenu').classList.toggle('active', isMenu);
+  $('tabStatus').classList.toggle('active', !isMenu);
+  if (!isMenu) renderMine();
+  history.replaceState(null, '', isMenu ? '#' : '#status');
+}
+$('tabMenu').onclick = () => showTab('menu');
+$('tabStatus').onclick = () => showTab('status');
+
+(async function start() {
+  try {
+    const truck = await api('/api/truck');
+    $('truckName').textContent = '🚚 ' + truck.name;
+    document.title = truck.name + ' 모바일 주문';
+    today = truck.today;
+  } catch {}
+  await loadMenus();
+  setInterval(loadMenus, 5000); // 운영자 품절 처리를 5초 내 반영
+  if (location.hash === '#status') {
+    showTab('status');
+    const latest = loadMine().find((o) => o.date === today);
+    if (latest) track(latest.no, latest.date);
+  }
+})();
+</script>
+</body>
+</html>
