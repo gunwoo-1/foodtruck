@@ -27,7 +27,7 @@
     <button data-tab="menus">메뉴·품절</button>
     <button data-tab="history">영업 내역</button>
     <button id="pauseBtn" class="on" title="손님이 몰릴 때 모바일 주문을 잠시 멈춥니다">📱 모바일 주문 받는 중</button>
-    <button id="limitBtn" class="limit-btn" title="접수+조리중 주문이 이 수에 도달하면 모바일 주문을 자동으로 받지 않습니다. 눌러서 한도 변경">대기 <b id="activeCnt">0</b> / <b id="limitCnt">15</b></button>
+    <button id="limitBtn" class="limit-btn" title="접수+조리중인 모바일 주문이 이 수에 도달하면 모바일 주문을 자동으로 받지 않습니다. 눌러서 한도 변경">📱 대기 <b id="activeCnt">0</b> / <b id="limitCnt">10</b></button>
     <button id="soundBtn" title="새 주문 알림음">🔔 알림 켜짐</button>
   </nav>
 </header>
@@ -38,7 +38,7 @@
 
 <main>
   <div id="busyBanner" class="pause-banner busy hidden">
-    <span>🔥 대기 주문이 한도(<b id="busyLimit"></b>건)에 도달해 <b>모바일 주문을 자동으로 받지 않는 중</b>입니다. 조리를 완료하면 자동으로 다시 받습니다.</span>
+    <span>🔥 모바일 대기 주문이 한도(<b id="busyLimit"></b>건)에 도달해 <b>모바일 주문을 자동으로 받지 않는 중</b>입니다. 조리를 완료하면 자동으로 다시 받습니다.</span>
   </div>
   <div id="pauseBanner" class="pause-banner hidden">
     <span>⏸ 모바일 주문 일시중지 중 (<span id="pausedAt"></span>부터) · 손님 화면에서 새 주문을 받지 않습니다. 현장 주문과 기존 주문 처리는 계속됩니다.</span>
@@ -63,7 +63,11 @@
 
     <div>
       <div class="board-head">
-        <h2 style="margin:0;font-size:17px">📋 오늘 주문 (접수 순)</h2>
+        <h2 style="margin:0;font-size:17px">📋 오늘 주문</h2>
+        <div class="filter sortsel" title="현장 우선: 진행 중인 현장 주문(A-)을 위로. 접수순: 현장·모바일을 들어온 순서대로">
+          <button data-sort="onsite">현장 우선</button>
+          <button data-sort="time">접수순</button>
+        </div>
         <div class="counts">
           <span class="badge RECEIVED" id="cntR">접수 0</span>
           <span class="badge COOKING" id="cntC">조리중 0</span>
@@ -245,21 +249,21 @@ function renderPause() {
   $('pauseBanner').classList.toggle('hidden', on);
   $('pausedAt').textContent = hm(truck.paused_at);
   // 동시 대기 한도 표시
-  const busy = on && truck.active_orders >= truck.max_active_orders;
-  $('activeCnt').textContent = truck.active_orders;
-  $('limitCnt').textContent = truck.max_active_orders;
-  $('limitBtn').classList.toggle('full', truck.active_orders >= truck.max_active_orders);
-  $('busyLimit').textContent = truck.max_active_orders;
+  const busy = on && truck.active_mobile >= truck.max_mobile_active;
+  $('activeCnt').textContent = truck.active_mobile;
+  $('limitCnt').textContent = truck.max_mobile_active;
+  $('limitBtn').classList.toggle('full', truck.active_mobile >= truck.max_mobile_active);
+  $('busyLimit').textContent = truck.max_mobile_active;
   $('busyBanner').classList.toggle('hidden', !busy);
 }
 $('limitBtn').onclick = async () => {
   if (!truck) return;
-  const v = prompt(`동시 대기 주문 한도 (접수+조리중)\n\n이 수에 도달하면 모바일 주문을 자동으로 받지 않고,\n조리를 완료해 줄어들면 자동으로 다시 받습니다.\n현장 주문은 제한하지 않습니다.\n\n한도 (1~200):`, truck.max_active_orders);
+  const v = prompt(`모바일 대기 주문 한도 (접수+조리중인 모바일 주문)\n\n이 수에 도달하면 모바일 주문을 자동으로 받지 않고,\n조리를 완료해 줄어들면 자동으로 다시 받습니다.\n현장 주문은 제한하지 않습니다.\n\n한도 (1~200):`, truck.max_mobile_active);
   if (v === null) return;
   try {
-    truck = await api('/api/admin/truck', { method: 'PATCH', body: JSON.stringify({ maxActiveOrders: Number(v) }) });
+    truck = await api('/api/admin/truck', { method: 'PATCH', body: JSON.stringify({ maxMobileActive: Number(v) }) });
     renderPause();
-    toast(`대기 한도를 ${truck.max_active_orders}건으로 바꿨습니다`);
+    toast(`모바일 대기 한도를 ${truck.max_mobile_active}건으로 바꿨습니다`);
   } catch (err) { toast(err.message, true); }
 };
 async function togglePause() {
@@ -497,7 +501,7 @@ $('posSubmit').onclick = async () => {
     $('payConfirm').checked = false;
     renderPos();
     knownIds && knownIds.add(order.id); // 내가 넣은 주문은 알림음 제외
-    $('issuedNo').textContent = order.order_no;
+    $('issuedNo').textContent = order.display_no;
     $('issuedItems').innerHTML = order.items.map((i) => `${esc(i.name)} × ${i.qty}`).join('<br>') +
       `<div style="margin-top:6px;font-weight:800">${won(order.total_amount)} · ${PAY_LABEL[order.payment_method]}</div>`;
     $('issuedModal').classList.remove('hidden');
@@ -547,7 +551,7 @@ function notify(o) {
   el.innerHTML = `
     <div class="noti-icon">🔔</div>
     <div class="noti-body">
-      <div class="noti-title">새 주문 <b>${o.order_no}번</b> <span class="badge ${o.channel}">${CH_LABEL[o.channel]}</span></div>
+      <div class="noti-title">새 주문 <b>${o.display_no}번</b> <span class="badge ${o.channel}">${CH_LABEL[o.channel]}</span></div>
       <div class="noti-items">${o.items.map((i) => `${esc(i.name)} ×${i.qty}`).join(', ')}</div>
       <div class="noti-meta">${hm(o.created_at)} 접수 · ${won(o.total_amount)}</div>
     </div>
@@ -592,6 +596,26 @@ function updateBadge() {
   document.title = (unseen.size ? '🔔 새 주문! ' : '') + (waiting ? `(${waiting}) ` : '') + '푸드트럭 운영자';
 }
 
+// ---------- 정렬: 현장 우선(진행 중인 현장 주문을 위로) / 접수순 ----------
+let sortMode = localStorage.getItem('ft_sort') || 'onsite';
+function sortOrders(list) {
+  const byTime = [...list].sort((a, b) => a.id - b.id);
+  if (sortMode === 'time') return byTime;
+  const live = (o) => (o.status === 'RECEIVED' || o.status === 'COOKING' ? 0 : 1);
+  return byTime.sort((a, b) => live(a) - live(b) || (live(a) === 0 ? (a.channel === 'ONSITE' ? 0 : 1) - (b.channel === 'ONSITE' ? 0 : 1) : 0) || a.id - b.id);
+}
+function renderSortBtns() {
+  document.querySelectorAll('[data-sort]').forEach((x) => x.classList.toggle('active', x.dataset.sort === sortMode));
+}
+document.querySelectorAll('[data-sort]').forEach((b) => b.onclick = () => {
+  sortMode = b.dataset.sort;
+  localStorage.setItem('ft_sort', sortMode);
+  renderSortBtns();
+  renderOrders();
+  toast(sortMode === 'onsite' ? '현장 주문(A-)을 먼저 보여 줍니다' : '현장·모바일을 접수 순서대로 보여 줍니다');
+});
+renderSortBtns();
+
 function renderOrders(newIds = []) {
   const c = { RECEIVED: 0, COOKING: 0, DONE: 0, CANCELED: 0 };
   orders.forEach((o) => c[o.status]++);
@@ -600,9 +624,10 @@ function renderOrders(newIds = []) {
   $('cntD').textContent = `완료 ${c.DONE}`;
   $('cntX').textContent = `취소 ${c.CANCELED}`;
   // 진행중 = 접수/조리중 + 환불이 아직 안 끝난 취소 주문 (빠뜨리지 않도록)
+  const sorted = sortOrders(orders);
   const list = filter === 'active'
-    ? orders.filter((o) => o.status === 'RECEIVED' || o.status === 'COOKING' || o.payment_status === 'REFUND_PENDING')
-    : orders;
+    ? sorted.filter((o) => o.status === 'RECEIVED' || o.status === 'COOKING' || o.payment_status === 'REFUND_PENDING')
+    : sorted;
   if (!list.length) {
     $('orderList').innerHTML = `<div class="card empty">${filter === 'active' ? '진행 중인 주문이 없습니다 👍' : '오늘 주문이 아직 없습니다'}</div>`;
     return;
@@ -610,7 +635,7 @@ function renderOrders(newIds = []) {
   const now = Date.now();
   $('orderList').innerHTML = list.map((o) => {
     const mins = Math.floor((now - new Date(o.created_at)) / 60000);
-    const cancelBtn = `<button class="btn ghost small" data-cancel="${o.id}" data-no="${o.order_no}">주문 취소</button>`;
+    const cancelBtn = `<button class="btn ghost small" data-cancel="${o.id}" data-no="${o.display_no}">주문 취소</button>`;
     let action;
     if (o.status === 'RECEIVED') {
       action = `<button class="btn cook" data-status="COOKING" data-id="${o.id}">조리 시작 ▶</button>${cancelBtn}`;
@@ -620,13 +645,13 @@ function renderOrders(newIds = []) {
       action = `<span class="muted" style="font-size:12px">완료 ${hm(o.done_at)}</span>`;
     } else {
       action = o.payment_status === 'REFUND_PENDING'
-        ? `<button class="btn refund small" data-refund="${o.id}" data-no="${o.order_no}">환불 완료 처리</button>`
+        ? `<button class="btn refund small" data-refund="${o.id}" data-no="${o.display_no}">환불 완료 처리</button>`
         : `<span class="muted" style="font-size:12px">환불 완료 ${hm(o.refunded_at)}</span>`;
     }
     const active = o.status === 'RECEIVED' || o.status === 'COOKING';
     return `
     <div class="card order ${o.status} ${newIds.includes(o.id) ? 'new' : ''} ${focusId === o.id ? 'focus' : ''}" id="order-${o.id}">
-      <div class="no">${o.order_no}<small>주문번호</small></div>
+      <div class="no">${o.display_no}<small>주문번호</small></div>
       <div>
         <div>${unseen.has(o.id) ? '<span class="badge new-tag">NEW</span> ' : ''}<span class="badge ${o.channel}">${CH_LABEL[o.channel]}</span> <span class="badge ${o.status}">${STATUS_LABEL[o.status]}</span>
           ${o.status === 'CANCELED' ? `<span class="badge ${o.payment_status}">${PAYST_LABEL[o.payment_status]}</span>` : ''}</div>
@@ -639,9 +664,9 @@ function renderOrders(newIds = []) {
   }).join('');
 }
 
-document.querySelectorAll('.filter button').forEach((b) => b.onclick = () => {
+document.querySelectorAll('.filter button[data-filter]').forEach((b) => b.onclick = () => {
   filter = b.dataset.filter;
-  document.querySelectorAll('.filter button').forEach((x) => x.classList.toggle('active', x === b));
+  document.querySelectorAll('.filter button[data-filter]').forEach((x) => x.classList.toggle('active', x === b));
   renderOrders();
 });
 
@@ -728,7 +753,7 @@ function renderHistory() {
         <thead><tr><th>번호</th><th>접수</th><th>경로</th><th>메뉴</th><th class="r">금액</th><th>결제</th><th>최종 상태</th><th>조리 시작</th><th>완료</th></tr></thead>
         <tbody>${list.length ? list.map((o) => `
           <tr>
-            <td><b>${o.order_no}</b></td><td>${hm(o.created_at)}</td>
+            <td><b>${o.display_no}</b></td><td>${hm(o.created_at)}</td>
             <td><span class="badge ${o.channel}">${CH_LABEL[o.channel]}</span></td>
             <td>${o.items.map((i) => `${esc(i.name)} ×${i.qty}`).join('<br>')}</td>
             <td class="r">${won(o.total_amount)}</td>
@@ -745,7 +770,7 @@ $('csvBtn').onclick = () => {
   if (!histData) return;
   const rows = [['영업일', '주문번호', '접수시각', '경로', '메뉴', '금액', '결제수단', '결제상태', '최종상태', '조리시작', '완료시각', '취소시각', '취소사유']];
   histData.list.forEach((o) => rows.push([
-    o.business_date, o.order_no, hm(o.created_at), CH_LABEL[o.channel],
+    o.business_date, o.display_no, hm(o.created_at), CH_LABEL[o.channel],
     o.items.map((i) => `${i.name} x${i.qty}`).join(' / '), o.total_amount,
     PAY_LABEL[o.payment_method] || o.payment_method, PAYST_LABEL[o.payment_status] || o.payment_status,
     STATUS_LABEL[o.status], hm(o.cooking_at), hm(o.done_at), hm(o.canceled_at), o.cancel_reason || '',

@@ -31,7 +31,7 @@
   <!-- 주문 상태 확인 -->
   <section id="statusView" class="hidden">
     <form class="lookup" id="lookupForm">
-      <input id="lookupNo" type="number" inputmode="numeric" min="1" placeholder="주문 번호 입력 (예: 12)">
+      <input id="lookupNo" type="text" autocapitalize="characters" autocomplete="off" maxlength="8" placeholder="주문 번호 입력 (예: M-12)">
       <button class="btn" type="submit">조회</button>
     </form>
     <div id="myOrders" class="mine"></div>
@@ -93,8 +93,8 @@ function loadMine() {
   try { return JSON.parse(localStorage.getItem('ft_my_orders') || '[]'); } catch { return []; }
 }
 function saveMine(order) {
-  const list = loadMine().filter((o) => !(o.no === order.order_no && o.date === order.business_date));
-  list.unshift({ no: order.order_no, date: order.business_date });
+  const list = loadMine().filter((o) => !(o.no === order.display_no && o.date === order.business_date));
+  list.unshift({ no: order.display_no, date: order.business_date });
   localStorage.setItem('ft_my_orders', JSON.stringify(list.slice(0, 10)));
 }
 
@@ -107,11 +107,11 @@ async function loadTruck() {
     today = truck.today;
     const wasAccepting = accepting;
     // 운영자 일시중지 또는 대기 주문이 한도에 도달하면 주문 불가
-    const busy = truck.active_orders >= truck.max_active_orders;
+    const busy = truck.active_mobile >= truck.max_mobile_active;
     accepting = truck.accepting_mobile && !busy;
     $('pauseNotice').innerHTML = !truck.accepting_mobile
       ? '⏸ 지금은 주문이 많아 <b>모바일 주문을 잠시 중단</b>했어요.<br>잠시 후 다시 시도하시거나 트럭에서 직접 주문해 주세요. (이미 한 주문의 상태 확인은 가능합니다)'
-      : `🔥 지금 <b>주문이 ${truck.active_orders}건 밀려 있어요.</b><br>조리가 끝나는 대로 자동으로 다시 받아요. 잠시만 기다려 주세요. (이미 한 주문의 상태 확인은 가능합니다)`;
+      : `🔥 지금 <b>모바일 주문이 ${truck.active_mobile}건 밀려 있어요.</b><br>조리가 끝나는 대로 자동으로 다시 받아요. 잠시만 기다려 주세요. (이미 한 주문의 상태 확인은 가능합니다)`;
     $('pauseNotice').classList.toggle('hidden', accepting);
     if (!accepting) $('checkoutModal').classList.add('hidden');
     if (wasAccepting !== accepting) toast(accepting ? '모바일 주문을 다시 받습니다 🙌' : '모바일 주문이 잠시 중단되었어요', !accepting);
@@ -217,9 +217,9 @@ $('payBtn').onclick = async () => {
     saveMine(order);
     $('checkoutModal').classList.add('hidden');
     renderCart(); renderMenus();
-    toast(`주문 완료! 주문 번호 ${order.order_no}번`);
+    toast(`주문 완료! 주문 번호 ${order.display_no}번`);
     showTab('status');
-    track(order.order_no, order.business_date);
+    track(order.display_no, order.business_date);
   } catch (e) {
     if (e.status === 409) {
       $('checkoutModal').classList.add('hidden');
@@ -237,17 +237,17 @@ function renderMine() {
   const mine = loadMine().filter((o) => o.date === today);
   $('myOrders').innerHTML = mine.length
     ? '<span class="muted" style="font-size:13px;align-self:center">내 주문:</span>' +
-      mine.map((o) => `<button data-no="${o.no}">${o.no}번</button>`).join('')
+      mine.map((o) => `<button data-no="${esc(o.no)}">${esc(o.no)}번</button>`).join('')
     : '';
 }
 $('myOrders').addEventListener('click', (e) => {
   const b = e.target.closest('[data-no]');
-  if (b) track(Number(b.dataset.no), today);
+  if (b) track(b.dataset.no, today);
 });
 
 $('lookupForm').onsubmit = (e) => {
   e.preventDefault();
-  const no = Number($('lookupNo').value);
+  const no = $('lookupNo').value.trim().toUpperCase();
   if (!no) return toast('주문 번호를 입력해 주세요.', true);
   track(no, today);
 };
@@ -264,7 +264,7 @@ function track(no, date) {
 async function refreshTracking() {
   if (!tracking) return;
   try {
-    const o = await api(`/api/orders/lookup?no=${tracking.no}` + (tracking.date ? `&date=${tracking.date}` : ''));
+    const o = await api(`/api/orders/lookup?no=${encodeURIComponent(tracking.no)}` + (tracking.date ? `&date=${tracking.date}` : ''));
     renderTracker(o);
     if (lastTrackedStatus && lastTrackedStatus !== o.status && o.status === 'DONE' && navigator.vibrate) navigator.vibrate([200, 100, 200]);
     lastTrackedStatus = o.status;
@@ -272,7 +272,7 @@ async function refreshTracking() {
   } catch (e) {
     clearInterval(trackTimer);
     $('tracker').innerHTML = `<div class="card tracker"><p class="status-msg">${esc(e.message)}</p>
-      <p class="muted">주문 번호는 매일 1번부터 다시 시작합니다.</p></div>`;
+      <p class="muted">모바일 주문은 M-, 현장 주문은 A-로 시작하고 매일 1번부터 다시 시작합니다.</p></div>`;
   }
 }
 
@@ -299,7 +299,7 @@ function renderTracker(o) {
   $('tracker').innerHTML = `
     <div class="card tracker">
       <div class="no-label">주문 번호 <span class="badge ${o.channel}">${o.channel === 'MOBILE' ? '모바일 주문' : '현장 주문'}</span></div>
-      <div class="no" ${canceled ? 'style="color:#868e96;text-decoration:line-through"' : ''}>${o.order_no}</div>
+      <div class="no" ${canceled ? 'style="color:#868e96;text-decoration:line-through"' : ''}>${esc(o.display_no)}</div>
       <div class="muted" style="font-size:13px">${esc(o.business_date)} ${time} 접수</div>
       ${canceled ? '<div style="height:14px"></div>' : `<div class="steps">
         ${order.map((s, i) => `<div class="step ${i <= idx ? 'on' : ''}"><div class="dot">${i < idx ? '✓' : i + 1}</div>${STATUS_LABEL[s]}</div>`).join('')}

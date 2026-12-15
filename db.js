@@ -92,6 +92,15 @@ ALTER TABLE trucks ADD COLUMN IF NOT EXISTS paused_at TIMESTAMPTZ;
 -- v5: 동시 대기 주문 한도 (접수+조리중이 이 수에 도달하면 모바일 주문 자동 중단)
 ALTER TABLE trucks ADD COLUMN IF NOT EXISTS max_active_orders INT NOT NULL DEFAULT 15;
 
+-- v6: 현장(A-번호)·모바일(M-번호) 주문번호 분리, 모바일 대기 한도(모바일 주문만 셈, 기본 10)
+ALTER TABLE trucks ADD COLUMN IF NOT EXISTS max_mobile_active INT NOT NULL DEFAULT 10;
+ALTER TABLE daily_counters ADD COLUMN IF NOT EXISTS channel TEXT NOT NULL DEFAULT 'ALL';
+ALTER TABLE daily_counters DROP CONSTRAINT IF EXISTS daily_counters_pkey;
+ALTER TABLE daily_counters ADD PRIMARY KEY (truck_id, business_date, channel);
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_truck_id_business_date_order_no_key;
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_no_per_channel;
+ALTER TABLE orders ADD CONSTRAINT orders_no_per_channel UNIQUE (truck_id, business_date, channel, order_no);
+
 -- v3: 메뉴 삭제는 숨김 처리 (지난 주문 내역이 메뉴를 참조하므로 실제로 지우지 않음)
 ALTER TABLE menus ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN NOT NULL DEFAULT false;
 

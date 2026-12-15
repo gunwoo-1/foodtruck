@@ -295,3 +295,8 @@ header nav button.active .tab-count { box-shadow: 0 0 0 2px var(--brand); }
 #limitBtn b { font-weight: 900; }
 #limitBtn.full { background: #f59e0b; color: #1f1300; animation: blink 1.4s ease-in-out infinite; }
 .pause-banner.busy { background: #fff7e6; border-color: #fcd9a0; color: #92400e; }
+
+/* 현장(A-)/모바일(M-) 번호: 글자가 길어져서 타일 글씨를 줄임, 정렬 전환 */
+.order .no { font-size: 22px; width: 84px; }
+@media (max-width: 600px) { .order .no { width: 66px; font-size: 18px; } }
+.sortsel { margin-left: 10px !important; }

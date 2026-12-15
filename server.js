@@ -44,7 +44,8 @@ function parseDate(value) {
 }
 
 const ORDER_SELECT = `
-  SELECT o.id, o.business_date, o.order_no, o.channel, o.status, o.payment_method, o.payment_status,
+  SELECT o.id, o.business_date, o.order_no,
+         CASE o.channel WHEN 'ONSITE' THEN 'A-' ELSE 'M-' END || o.order_no AS display_no, o.channel, o.status, o.payment_method, o.payment_status,
          o.total_amount, o.created_at, o.cooking_at, o.done_at, o.canceled_at, o.cancel_reason, o.refunded_at,
          COALESCE(json_agg(json_build_object('name', i.menu_name, 'qty', i.quantity, 'price', i.unit_price)
                   ORDER BY i.id) FILTER (WHERE i.id IS NOT NULL), '[]') AS items
@@ -61,9 +62,12 @@ app.get('/health', wrap(async (req, res) => {
 // 트럭 상태 + 현재 대기 주문 수(접수+조리중)
 async function getTruck() {
   const { rows } = await pool.query(
-    `SELECT t.id, t.name, t.accepting_mobile, t.paused_at, t.max_active_orders,
+    `SELECT t.id, t.name, t.accepting_mobile, t.paused_at, t.max_mobile_active,
             (SELECT COUNT(*) FROM orders o
              WHERE o.truck_id = t.id AND o.business_date = ${TODAY_SQL} AND o.status IN ('RECEIVED', 'COOKING')) AS active_orders,
+            (SELECT COUNT(*) FROM orders o
+             WHERE o.truck_id = t.id AND o.business_date = ${TODAY_SQL} AND o.status IN ('RECEIVED', 'COOKING')
+               AND o.channel = 'MOBILE') AS active_mobile,
             ${TODAY_SQL} AS today
      FROM trucks t WHERE t.id = $1`,
     [TRUCK_ID]
@@ -103,23 +107,32 @@ app.post('/api/orders', wrap(async (req, res) => {
 
 // 손님 주문 상태 조회 (오늘 영업일 기준 주문번호)
 app.get('/api/orders/lookup', wrap(async (req, res) => {
-  const no = Number(req.query.no);
-  if (!Number.isInteger(no) || no <= 0) throw new HttpError(400, '주문 번호를 정확히 입력해 주세요.');
+  // "M-12", "m12", "A-3", "12" 모두 허용. 앞 글자가 없으면 모바일 → 현장 순으로 찾음
+  const m = /^\s*([AaMm])?\s*-?\s*(\d{1,6})\s*$/.exec(String(req.query.no || ''));
+  if (!m) throw new HttpError(400, '주문 번호를 정확히 입력해 주세요. (예: M-12)');
+  const no = Number(m[2]);
+  const channels = !m[1] ? ['MOBILE', 'ONSITE'] : m[1].toUpperCase() === 'A' ? ['ONSITE'] : ['MOBILE'];
   const date = parseDate(req.query.date);
   const { rows } = await pool.query(
     `${ORDER_SELECT}
      WHERE o.truck_id = $1 AND o.business_date = COALESCE($2::date, ${TODAY_SQL}) AND o.order_no = $3
-     GROUP BY o.id`,
-    [TRUCK_ID, date, no]
+       AND o.channel = ANY($4::text[])
+     GROUP BY o.id
+     ORDER BY (o.channel = 'MOBILE') DESC`,
+    [TRUCK_ID, date, no, channels]
   );
   if (rows.length === 0) throw new HttpError(404, '오늘 접수된 주문 중 해당 번호가 없습니다.');
   const order = rows[0];
   order.waiting_ahead = 0;
   if (order.status === 'RECEIVED' || order.status === 'COOKING') {
+    // 현장 손님 우선: 모바일 주문 앞 = 대기 중인 현장 주문 전부 + 먼저 들어온 모바일 주문
+    //                 현장 주문 앞 = 먼저 들어온 현장 주문
     const { rows: ahead } = await pool.query(
       `SELECT COUNT(*) AS n FROM orders
-       WHERE truck_id = $1 AND business_date = $2 AND status IN ('RECEIVED', 'COOKING') AND id < $3`,
-      [TRUCK_ID, order.business_date, order.id]
+       WHERE truck_id = $1 AND business_date = $2 AND status IN ('RECEIVED', 'COOKING') AND id <> $3
+         AND ((channel = 'ONSITE' AND ($4::text = 'MOBILE' OR id < $3))
+           OR (channel = 'MOBILE' AND $4::text = 'MOBILE' AND id < $3))`,
+      [TRUCK_ID, order.business_date, order.id, order.channel]
     );
     order.waiting_ahead = ahead[0].n;
   }
@@ -203,8 +216,8 @@ app.patch('/api/admin/orders/:id/refund', requireAdmin, wrap(async (req, res) =>
 
 // 모바일 주문 일시중지 / 재개, 동시 대기 한도 변경
 app.patch('/api/admin/truck', requireAdmin, wrap(async (req, res) => {
-  const { acceptingMobile, maxActiveOrders } = req.body;
-  if (acceptingMobile === undefined && maxActiveOrders === undefined) throw new HttpError(400, '변경할 내용이 없습니다.');
+  const { acceptingMobile, maxMobileActive } = req.body;
+  if (acceptingMobile === undefined && maxMobileActive === undefined) throw new HttpError(400, '변경할 내용이 없습니다.');
   if (acceptingMobile !== undefined) {
     if (typeof acceptingMobile !== 'boolean') throw new HttpError(400, 'acceptingMobile(true/false) 값이 필요합니다.');
     await pool.query(
@@ -213,11 +226,11 @@ app.patch('/api/admin/truck', requireAdmin, wrap(async (req, res) => {
     );
     console.log(`[truck] 모바일 주문 ${acceptingMobile ? '재개' : '일시중지'}`);
   }
-  if (maxActiveOrders !== undefined) {
-    const n = Number(maxActiveOrders);
+  if (maxMobileActive !== undefined) {
+    const n = Number(maxMobileActive);
     if (!Number.isInteger(n) || n < 1 || n > 200) throw new HttpError(400, '대기 한도는 1~200 사이 숫자로 입력해 주세요.');
-    await pool.query('UPDATE trucks SET max_active_orders = $1 WHERE id = $2', [n, TRUCK_ID]);
-    console.log(`[truck] 동시 대기 한도 ${n}건`);
+    await pool.query('UPDATE trucks SET max_mobile_active = $1 WHERE id = $2', [n, TRUCK_ID]);
+    console.log(`[truck] 모바일 대기 한도 ${n}건`);
   }
   res.json(await getTruck());
 }));
@@ -386,20 +399,21 @@ async function createOrder({ channel, items, paymentMethod }) {
     if (channel === 'MOBILE') {
       // FOR UPDATE: 모바일 주문을 한 건씩 차례로 처리 → 동시에 몰려도 대기 한도를 넘지 않음
       const { rows: t } = await client.query(
-        'SELECT accepting_mobile, max_active_orders FROM trucks WHERE id = $1 FOR UPDATE',
+        'SELECT accepting_mobile, max_mobile_active FROM trucks WHERE id = $1 FOR UPDATE',
         [TRUCK_ID]
       );
       // 운영자가 모바일 주문을 일시중지했으면 거부 (현장 주문은 운영자 판단으로 계속 가능)
       if (!t[0] || !t[0].accepting_mobile) {
         throw new HttpError(409, '지금은 주문이 많아 모바일 주문을 잠시 받지 않습니다. 잠시 후 다시 시도해 주세요.', { paused: true });
       }
-      // 동시 대기 한도: 접수+조리중 주문이 한도에 도달하면 자동 거부, 줄어들면 자동으로 다시 받음
+      // 모바일 대기 한도: 접수+조리중인 모바일 주문이 한도에 도달하면 자동 거부, 줄어들면 자동으로 다시 받음
+      // (현장 손님이 우선이라 현장 주문은 세지 않고 막지도 않음)
       const { rows: a } = await client.query(
         `SELECT COUNT(*) AS n FROM orders
-         WHERE truck_id = $1 AND business_date = ${TODAY_SQL} AND status IN ('RECEIVED', 'COOKING')`,
+         WHERE truck_id = $1 AND business_date = ${TODAY_SQL} AND status IN ('RECEIVED', 'COOKING') AND channel = 'MOBILE'`,
         [TRUCK_ID]
       );
-      if (a[0].n >= t[0].max_active_orders) {
+      if (a[0].n >= t[0].max_mobile_active) {
         throw new HttpError(409, `지금 주문이 많이 밀려 있어요 (대기 ${a[0].n}건). 조리가 끝나는 대로 다시 받을게요. 잠시 후 다시 시도해 주세요.`, { busy: true });
       }
     }
@@ -417,12 +431,15 @@ async function createOrder({ channel, items, paymentMethod }) {
     }
     const total = menus.reduce((sum, m) => sum + m.price * qtyByMenu.get(m.id), 0);
 
-    // 오늘 영업일 주문번호 발급 (동시 주문에도 번호가 겹치지 않도록 원자적 증가)
+    // 오늘 영업일 주문번호 발급: 현장(A-)·모바일(M-) 따로, 동시 주문에도 겹치지 않도록 원자적 증가
+    // (처음 발급할 때는 그 채널의 오늘 기존 최대 번호 다음부터 → 번호 체계를 바꾼 날에도 충돌 없음)
     const { rows: counter } = await client.query(
-      `INSERT INTO daily_counters (truck_id, business_date, last_no) VALUES ($1, ${TODAY_SQL}, 1)
-       ON CONFLICT (truck_id, business_date) DO UPDATE SET last_no = daily_counters.last_no + 1
+      `INSERT INTO daily_counters (truck_id, business_date, channel, last_no)
+       VALUES ($1, ${TODAY_SQL}, $2::text, COALESCE((SELECT MAX(order_no) FROM orders
+                 WHERE truck_id = $1 AND business_date = ${TODAY_SQL} AND channel = $2::text), 0) + 1)
+       ON CONFLICT (truck_id, business_date, channel) DO UPDATE SET last_no = daily_counters.last_no + 1
        RETURNING business_date, last_no`,
-      [TRUCK_ID]
+      [TRUCK_ID, channel]
     );
     const { business_date, last_no } = counter[0];
 
@@ -433,6 +450,7 @@ async function createOrder({ channel, items, paymentMethod }) {
       [TRUCK_ID, business_date, last_no, channel, paymentMethod, total]
     );
     const order = orderRows[0];
+    order.display_no = (channel === 'ONSITE' ? 'A-' : 'M-') + order.order_no;
     order.items = [];
     for (const m of menus) {
       const qty = qtyByMenu.get(m.id);
@@ -443,7 +461,7 @@ async function createOrder({ channel, items, paymentMethod }) {
       order.items.push({ name: m.name, qty, price: m.price });
     }
     await client.query('COMMIT');
-    console.log(`[order] #${order.order_no} ${channel} ${total}원`);
+    console.log(`[order] ${order.display_no} ${total}원`);
     return order;
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
