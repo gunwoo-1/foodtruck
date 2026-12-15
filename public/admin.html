@@ -23,13 +23,17 @@
   <h1 id="truckName">🚚 푸드트럭 운영</h1>
   <span class="clock" id="clock"></span>
   <nav>
-    <button data-tab="orders" class="active">주문 접수·관리</button>
+    <button data-tab="orders" class="active">주문 접수·관리 <span class="tab-count hidden" id="tabCount" title="조리를 시작하지 않은 접수 주문 수">0</span></button>
     <button data-tab="menus">메뉴·품절</button>
     <button data-tab="history">영업 내역</button>
     <button id="pauseBtn" class="on" title="손님이 몰릴 때 모바일 주문을 잠시 멈춥니다">📱 모바일 주문 받는 중</button>
     <button id="soundBtn" title="새 주문 알림음">🔔 알림 켜짐</button>
   </nav>
 </header>
+
+<!-- 새 주문 시각 알림 (소리가 꺼져 있어도 보이도록) -->
+<div id="notiStack" class="noti-stack" aria-live="polite"></div>
+<div id="screenFlash" class="screen-flash"></div>
 
 <main>
   <div id="pauseBanner" class="pause-banner hidden">
@@ -134,6 +138,8 @@ let histData = null;
 let pollTimer = null;
 let truck = null;
 let cancelTarget = null;
+const unseen = new Set();   // 아직 운영자가 확인하지 않은 새 주문 id
+let focusId = null;         // 알림 클릭 시 강조할 주문
 
 function toast(msg, isError) {
   const t = document.createElement('div');
@@ -323,11 +329,78 @@ async function loadOrders() {
   const ids = new Set(orders.map((o) => o.id));
   let newIds = [];
   if (knownIds) {
-    newIds = orders.filter((o) => !knownIds.has(o.id)).map((o) => o.id);
-    if (newIds.length) { beep(); toast(`새 주문 ${newIds.length}건이 들어왔습니다`); }
+    const fresh = orders.filter((o) => !knownIds.has(o.id));
+    newIds = fresh.map((o) => o.id);
+    // 손님이 휴대폰으로 넣은 주문만 알림 (현장 주문은 운영자가 직접 입력한 것)
+    const mobile = fresh.filter((o) => o.channel === 'MOBILE');
+    if (mobile.length) {
+      beep();
+      mobile.forEach(notify);
+      flashScreen();
+    }
   }
   knownIds = ids;
+  // 이미 조리를 시작했거나 취소된 주문은 '새 주문' 표시 해제
+  for (const id of [...unseen]) {
+    const o = orders.find((x) => x.id === id);
+    if (!o || o.status !== 'RECEIVED') ack(id, false);
+  }
   renderOrders(newIds);
+  updateBadge();
+}
+
+// ---------- 시각 알림 ----------
+function notify(o) {
+  unseen.add(o.id);
+  const el = document.createElement('div');
+  el.className = 'noti';
+  el.dataset.id = o.id;
+  el.innerHTML = `
+    <div class="noti-icon">🔔</div>
+    <div class="noti-body">
+      <div class="noti-title">새 주문 <b>${o.order_no}번</b> <span class="badge ${o.channel}">${CH_LABEL[o.channel]}</span></div>
+      <div class="noti-items">${o.items.map((i) => `${esc(i.name)} ×${i.qty}`).join(', ')}</div>
+      <div class="noti-meta">${hm(o.created_at)} 접수 · ${won(o.total_amount)}</div>
+    </div>
+    <button class="btn noti-btn">확인</button>`;
+  $('notiStack').prepend(el);
+  while ($('notiStack').children.length > 4) $('notiStack').lastElementChild.remove();
+}
+
+function ack(id, rerender = true) {
+  unseen.delete(id);
+  const n = $('notiStack').querySelector(`.noti[data-id="${id}"]`);
+  if (n) n.remove();
+  if (rerender) { renderOrders(); updateBadge(); }
+}
+
+$('notiStack').addEventListener('click', (e) => {
+  const n = e.target.closest('.noti');
+  if (!n) return;
+  const id = Number(n.dataset.id);
+  ack(id, false);
+  document.querySelector('header nav [data-tab="orders"]').click();
+  if (filter !== 'active') document.querySelector('.filter [data-filter="active"]').click();
+  focusId = id;
+  renderOrders();
+  updateBadge();
+  const card = document.getElementById('order-' + id);
+  if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  setTimeout(() => { if (focusId === id) { focusId = null; renderOrders(); } }, 2500);
+});
+
+function flashScreen() {
+  const f = $('screenFlash');
+  f.classList.remove('on');
+  void f.offsetWidth; // 애니메이션 재시작
+  f.classList.add('on');
+}
+
+function updateBadge() {
+  const waiting = orders.filter((o) => o.status === 'RECEIVED').length;
+  $('tabCount').textContent = waiting;
+  $('tabCount').classList.toggle('hidden', waiting === 0);
+  document.title = (unseen.size ? '🔔 새 주문! ' : '') + (waiting ? `(${waiting}) ` : '') + '푸드트럭 운영자';
 }
 
 function renderOrders(newIds = []) {
@@ -363,10 +436,10 @@ function renderOrders(newIds = []) {
     }
     const active = o.status === 'RECEIVED' || o.status === 'COOKING';
     return `
-    <div class="card order ${o.status} ${newIds.includes(o.id) ? 'new' : ''}">
+    <div class="card order ${o.status} ${newIds.includes(o.id) ? 'new' : ''} ${focusId === o.id ? 'focus' : ''}" id="order-${o.id}">
       <div class="no">${o.order_no}<small>주문번호</small></div>
       <div>
-        <div><span class="badge ${o.channel}">${CH_LABEL[o.channel]}</span> <span class="badge ${o.status}">${STATUS_LABEL[o.status]}</span>
+        <div>${unseen.has(o.id) ? '<span class="badge new-tag">NEW</span> ' : ''}<span class="badge ${o.channel}">${CH_LABEL[o.channel]}</span> <span class="badge ${o.status}">${STATUS_LABEL[o.status]}</span>
           ${o.status === 'CANCELED' ? `<span class="badge ${o.payment_status}">${PAYST_LABEL[o.payment_status]}</span>` : ''}</div>
         <div class="items" style="margin-top:5px">${o.items.map((i) => `${esc(i.name)} ×${i.qty}`).join(', ')}</div>
         <div class="meta">${hm(o.created_at)} 접수${active ? ` · ${mins}분 경과` : ''} · ${won(o.total_amount)} · ${PAY_LABEL[o.payment_method] || o.payment_method} ${PAYST_LABEL[o.payment_status] || ''}
@@ -403,6 +476,7 @@ $('orderList').addEventListener('click', async (e) => {
   }
   const b = e.target.closest('[data-status]');
   if (!b) return;
+  ack(Number(b.dataset.id), false);
   b.disabled = true;
   try {
     await api(`/api/admin/orders/${b.dataset.id}/status`, { method: 'PATCH', body: JSON.stringify({ status: b.dataset.status }) });

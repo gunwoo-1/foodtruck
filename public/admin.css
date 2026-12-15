@@ -187,5 +187,56 @@ td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
 }
 .reasons button:hover { border-color: var(--danger); color: var(--danger); background: var(--danger-soft); }
 
+/* ===== 새 주문 시각 알림 ===== */
+/* 탭 옆 숫자 배지 */
+.tab-count {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 7px;
+  margin-left: 6px; border-radius: 999px; background: var(--danger); color: #fff; font-size: 12px; font-weight: 900;
+  box-shadow: 0 0 0 2px #1f1a16; animation: pop .3s ease-out;
+}
+header nav button.active .tab-count { box-shadow: 0 0 0 2px var(--brand); }
+@keyframes pop { from { transform: scale(.4); } 70% { transform: scale(1.15); } }
+
+/* 오른쪽 위 알림 카드 (확인 누를 때까지 유지) */
+.noti-stack {
+  position: fixed; top: 74px; right: 18px; z-index: 800; display: flex; flex-direction: column; gap: 10px;
+  width: 360px; max-width: calc(100vw - 36px);
+}
+.noti {
+  display: flex; gap: 12px; align-items: center; padding: 14px 14px 14px 16px; cursor: pointer;
+  background: #fff; border-radius: 18px; border: 2px solid var(--brand);
+  box-shadow: 0 16px 36px rgba(255, 107, 26, .28), var(--shadow-lg);
+  animation: notiIn .35s cubic-bezier(.2, .9, .3, 1.2), notiGlow 1.6s ease-in-out .35s infinite;
+}
+.noti:hover { background: var(--brand-soft); }
+.noti-icon {
+  width: 46px; height: 46px; border-radius: 14px; flex-shrink: 0; font-size: 22px;
+  display: flex; align-items: center; justify-content: center; background: var(--brand);
+  animation: ring 1.2s ease-in-out infinite;
+}
+.noti-body { flex: 1; min-width: 0; }
+.noti-title { font-size: 15px; font-weight: 800; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.noti-title b { color: var(--brand-dark); font-size: 18px; font-weight: 900; }
+.noti-items { font-size: 13px; font-weight: 700; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.noti-meta { font-size: 12px; color: var(--muted); margin-top: 2px; font-weight: 600; }
+.noti-btn { min-height: 38px; padding: 0 14px; font-size: 13px; box-shadow: none; }
+@keyframes notiIn { from { opacity: 0; transform: translateX(60px) scale(.95); } }
+@keyframes notiGlow { 50% { border-color: #ffb37a; box-shadow: 0 16px 36px rgba(255, 107, 26, .45), 0 0 0 6px rgba(255, 107, 26, .15); } }
+@keyframes ring { 0%, 50%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(-14deg); } 20%, 40% { transform: rotate(14deg); } }
+
+/* 화면 테두리 번쩍임 */
+.screen-flash { position: fixed; inset: 0; pointer-events: none; z-index: 700; opacity: 0; }
+.screen-flash.on { animation: edgeFlash 1.8s ease-out; }
+@keyframes edgeFlash {
+  0%, 30%, 60% { opacity: 1; box-shadow: inset 0 0 0 8px var(--brand), inset 0 0 80px rgba(255, 107, 26, .35); }
+  15%, 45% { opacity: .3; box-shadow: inset 0 0 0 8px var(--brand); }
+  100% { opacity: 0; }
+}
+
+/* 주문 카드 NEW 표시 / 알림에서 이동했을 때 강조 */
+.badge.new-tag { background: var(--danger); color: #fff; animation: blinkTag 1s ease-in-out infinite; }
+@keyframes blinkTag { 50% { opacity: .55; } }
+.order.focus { box-shadow: 0 0 0 3px var(--brand), var(--shadow); }
+
 /* 운영자 화면은 데스크톱/태블릿 위주: 토스트 위치 조정 */
 .toast { bottom: 32px; }
