@@ -1,7 +1,7 @@
 #!/bin/bash
 # EC2 (Amazon Linux 2023) 최초 부팅 시 자동 실행되는 설치 스크립트
 # ▼▼▼ 아래 5개 값만 본인 것으로 바꿔서 EC2 "사용자 데이터"에 붙여넣기 ▼▼▼
-REPO_URL="https://github.com/깃허브아이디/foodtruck.git"
+REPO_URL="https://github.com/gunwoo-1/foodtruck.git"
 DB_HOST="foodtruck-db.xxxxxxxx.ap-northeast-2.rds.amazonaws.com"
 DB_PASSWORD="RDS마스터암호"
 ADMIN_PIN="1234"
