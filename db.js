@@ -93,6 +93,15 @@ ALTER TABLE trucks ADD COLUMN IF NOT EXISTS paused_at TIMESTAMPTZ;
 -- v3: 메뉴 삭제는 숨김 처리 (지난 주문 내역이 메뉴를 참조하므로 실제로 지우지 않음)
 ALTER TABLE menus ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN NOT NULL DEFAULT false;
 
+-- v4: 메뉴 사진 (메뉴 목록 조회를 가볍게 하려고 별도 테이블, 사진이 바뀔 때마다 버전 증가 → 브라우저 캐시 갱신)
+ALTER TABLE menus ADD COLUMN IF NOT EXISTS image_version INT;
+CREATE TABLE IF NOT EXISTS menu_images (
+  menu_id      INT PRIMARY KEY REFERENCES menus(id),
+  content_type TEXT  NOT NULL,
+  data         BYTEA NOT NULL,
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- v2: 주문 취소 + 환불 추적 (결제는 외부 POS/계좌에서 처리하므로 환불 여부만 기록)
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS canceled_at   TIMESTAMPTZ;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS cancel_reason TEXT;

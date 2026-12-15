@@ -54,7 +54,7 @@
           <tr><th>4. 상태 조회</th><td>손님이 주문번호로 조회, 자동 갱신 · 앞 대기 건수</td></tr>
           <tr><th>5. 영업 내역</th><td>날짜별 주문·최종 상태·매출·메뉴별 판매량, CSV</td></tr>
           <tr><th>6. 데이터 저장</th><td>RDS PostgreSQL에 저장 → 서버 재시작·재부팅에도 유지</td></tr>
-          <tr><th>+ 운영 보강</th><td>메뉴 추가·수정·삭제, 모바일 주문 일시중지, 주문 취소·환불 추적, 새 주문 시각 알림</td></tr>
+          <tr><th>+ 운영 보강</th><td>메뉴 추가·수정·삭제·사진 등록,모바일 주문 일시중지, 주문 취소·환불 추적, 새 주문 시각 알림</td></tr>
         </tbody>
       </table>
     </div>
@@ -205,6 +205,7 @@
           <tr><td><code>menus</code></td><td>truck_id, name, price, emoji, <b>sold_out</b>, <b>is_deleted</b></td><td>메뉴·품절 상태 (삭제는 숨김 처리)</td></tr>
           <tr><td><code>orders</code></td><td>business_date, <b>order_no</b>, channel(현장/모바일), <b>status</b>(접수/조리중/완료/취소), payment_method, <b>payment_status</b>(결제완료/환불필요/환불완료), total_amount, created/cooking/done/canceled_at, cancel_reason</td><td>주문·상태·취소 이력</td></tr>
           <tr><td><code>order_items</code></td><td>order_id, menu_name, unit_price, quantity</td><td>주문 당시 메뉴/가격 보존</td></tr>
+          <tr><td><code>menu_images</code></td><td>menu_id, content_type, data(bytea)</td><td>메뉴 사진 (축소본, 목록 조회와 분리)</td></tr>
           <tr><td><code>daily_counters</code></td><td>truck_id, business_date, last_no</td><td>매일 1번부터 주문번호 발급 (동시 주문도 중복 없음)</td></tr>
         </tbody>
       </table>
@@ -229,6 +230,8 @@
           <tr><td><code>POST /api/admin/menus</code></td><td>메뉴 추가</td></tr>
           <tr><td><code>PATCH /api/admin/menus/:id</code></td><td>메뉴 수정 · 품절 / 판매 재개</td></tr>
           <tr><td><code>DELETE /api/admin/menus/:id</code></td><td>메뉴 삭제 (숨김 처리)</td></tr>
+          <tr><td><code>PUT·DELETE /api/admin/menus/:id/image</code></td><td>메뉴 사진 등록·교체·삭제</td></tr>
+          <tr><td><code>GET /api/menus/:id/image</code></td><td>메뉴 사진 (버전 주소로 캐시)</td></tr>
           <tr><td><code>GET /api/admin/summary?date=</code></td><td>영업 내역 요약</td></tr>
           <tr><td><code>GET /health</code></td><td>서버·DB 상태 확인</td></tr>
         </tbody>

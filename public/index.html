@@ -139,7 +139,7 @@ function renderMenus() {
     const q = cart.get(m.id) || 0;
     return `
     <div class="card menu-item ${m.sold_out ? 'soldout' : ''}">
-      <div class="emoji">${esc(m.emoji)}</div>
+      <div class="emoji ${m.image_url ? 'has-photo' : ''}">${m.image_url ? `<img src="${esc(m.image_url)}" alt="${esc(m.name)}" loading="lazy">` : esc(m.emoji)}</div>
       <div class="info">
         <h3>${esc(m.name)} ${m.sold_out ? '<span class="badge soldout">품절</span>' : ''}</h3>
         <p class="desc">${esc(m.description)}</p>

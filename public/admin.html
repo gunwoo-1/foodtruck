@@ -117,6 +117,17 @@
 <div class="modal-back hidden" id="menuModal">
   <form class="modal" id="menuForm" autocomplete="off">
     <h2 style="margin:0 0 14px" id="menuFormTitle">메뉴 추가</h2>
+    <div class="photo-box">
+      <div class="photo-preview" id="mfPreview"><span>🍽️</span></div>
+      <div class="photo-ctrl">
+        <b>메뉴 사진</b>
+        <p class="muted">사진을 올리면 아이콘 대신 사진이 보입니다. 자동으로 작게 줄여서 저장합니다.</p>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <label class="btn secondary small file-btn">📷 사진 선택<input type="file" id="mfFile" accept="image/*" hidden></label>
+          <button type="button" class="btn ghost small danger hidden" id="mfRemovePhoto">사진 삭제</button>
+        </div>
+      </div>
+    </div>
     <div class="form-row">
       <label class="f-emoji">아이콘<input id="mfEmoji" maxlength="8" placeholder="🍽️"></label>
       <label class="f-name">메뉴 이름 *<input id="mfName" maxlength="30" required placeholder="예: 새우 타코"></label>
@@ -267,7 +278,7 @@ function renderMenuAdmin() {
   }
   $('menuAdmin').innerHTML = menus.map((m) => `
     <div class="card menu-row ${m.sold_out ? 'is-soldout' : ''}">
-      <span class="e">${esc(m.emoji)}</span>
+      <span class="e">${menuVisual(m)}</span>
       <div class="info">
         <b>${esc(m.name)}</b> <span class="price-tag">${won(m.price)}</span>
         <div class="muted" style="font-size:13px;margin-top:2px">${esc(m.description || '설명 없음')}</div>
@@ -285,11 +296,59 @@ function renderMenuAdmin() {
 // ---------- 메뉴 추가 / 수정 / 삭제 ----------
 const EMOJIS = ['🌮', '🌭', '🍔', '🍟', '🥔', '🍗', '🍢', '🍜', '🥟', '🌯', '🍕', '🧇', '🍋', '🥤', '🧋', '☕'];
 let editingMenuId = null;
+let photo = { current: null, pending: null, remove: false }; // 현재 사진 URL / 새로 고른 사진 / 삭제 예정
 $('emojiPick').innerHTML = EMOJIS.map((e) => `<button type="button" data-emoji="${e}">${e}</button>`).join('');
-$('emojiPick').onclick = (e) => { const b = e.target.closest('[data-emoji]'); if (b) $('mfEmoji').value = b.dataset.emoji; };
+$('emojiPick').onclick = (e) => { const b = e.target.closest('[data-emoji]'); if (b) { $('mfEmoji').value = b.dataset.emoji; renderPhoto(); } };
+$('mfEmoji').oninput = () => renderPhoto();
+
+// 사진이 있으면 사진, 없으면 아이콘
+function menuVisual(m) {
+  return m.image_url ? `<img src="${esc(m.image_url)}" alt="${esc(m.name)}" loading="lazy">` : esc(m.emoji);
+}
+
+function renderPhoto() {
+  const src = photo.pending || (!photo.remove && photo.current);
+  $('mfPreview').innerHTML = src ? `<img src="${esc(src)}" alt="미리보기">` : `<span>${esc($('mfEmoji').value || '🍽️')}</span>`;
+  $('mfRemovePhoto').classList.toggle('hidden', !src);
+}
+
+// 브라우저에서 최대 800px JPEG로 줄여서 업로드 용량과 DB 용량을 줄임
+function resizeImage(file, max = 800) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const s = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * s);
+      c.height = Math.round(img.height * s);
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('이 사진 형식은 읽을 수 없습니다. JPG나 PNG로 시도해 주세요.')); };
+    img.src = url;
+  });
+}
+
+$('mfFile').onchange = async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    photo.pending = await resizeImage(file);
+    photo.remove = false;
+    renderPhoto();
+  } catch (err) { toast(err.message, true); }
+};
+$('mfRemovePhoto').onclick = () => { photo.pending = null; photo.remove = true; renderPhoto(); };
 
 function openMenuForm(m) {
   editingMenuId = m ? m.id : null;
+  photo = { current: m ? m.image_url : null, pending: null, remove: false };
   $('menuFormTitle').textContent = m ? `메뉴 수정 · ${m.name}` : '메뉴 추가';
   $('mfEmoji').value = m ? m.emoji : '🍽️';
   $('mfName').value = m ? m.name : '';
@@ -297,6 +356,7 @@ function openMenuForm(m) {
   $('mfDesc').value = m ? m.description : '';
   $('mfSubmit').disabled = false;
   $('mfSubmit').textContent = m ? '수정 저장' : '메뉴 추가';
+  renderPhoto();
   $('menuModal').classList.remove('hidden');
   setTimeout(() => $('mfName').focus(), 50);
 }
@@ -312,20 +372,32 @@ $('menuForm').onsubmit = async (e) => {
     description: $('mfDesc').value.trim(),
   };
   $('mfSubmit').disabled = true;
+  $('mfSubmit').textContent = '저장 중…';
   try {
-    if (editingMenuId) {
-      await api(`/api/admin/menus/${editingMenuId}`, { method: 'PATCH', body: JSON.stringify(body) });
-      toast(`'${body.name}' 메뉴를 수정했습니다`);
+    let id = editingMenuId;
+    if (id) {
+      await api(`/api/admin/menus/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
     } else {
-      await api('/api/admin/menus', { method: 'POST', body: JSON.stringify(body) });
-      toast(`'${body.name}' 메뉴를 추가했습니다 · 손님 화면에 곧 표시됩니다`);
+      id = (await api('/api/admin/menus', { method: 'POST', body: JSON.stringify(body) })).id;
     }
+    // 메뉴 저장 후 사진 처리 (사진 실패해도 메뉴는 저장된 상태)
+    try {
+      if (photo.pending) {
+        await api(`/api/admin/menus/${id}/image`, { method: 'PUT', body: JSON.stringify({ dataUrl: photo.pending }) });
+      } else if (photo.remove && photo.current) {
+        await api(`/api/admin/menus/${id}/image`, { method: 'DELETE' });
+      }
+    } catch (err) {
+      toast(`메뉴는 저장했지만 사진 저장에 실패했습니다: ${err.message}`, true);
+    }
+    toast(editingMenuId ? `'${body.name}' 메뉴를 수정했습니다` : `'${body.name}' 메뉴를 추가했습니다 · 손님 화면에 곧 표시됩니다`);
     $('menuModal').classList.add('hidden');
     await loadMenus();
     renderMenuAdmin();
   } catch (err) {
     toast(err.message, true);
     $('mfSubmit').disabled = false;
+    $('mfSubmit').textContent = editingMenuId ? '수정 저장' : '메뉴 추가';
   }
 };
 
@@ -363,7 +435,7 @@ $('menuAdmin').addEventListener('click', async (e) => {
 function renderPos() {
   $('posMenus').innerHTML = menus.map((m) => `
     <button data-add="${m.id}" ${m.sold_out ? 'disabled' : ''}>
-      <span class="e">${esc(m.emoji)}</span>
+      <span class="e">${menuVisual(m)}</span>
       <span class="n">${esc(m.name)}</span>
       <span class="p">${m.sold_out ? '품절' : won(m.price)}</span>
     </button>`).join('');

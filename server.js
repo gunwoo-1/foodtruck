@@ -16,7 +16,10 @@ const PAYMENT_METHODS = {
 
 const app = express();
 app.disable('x-powered-by');
-app.use(express.json({ limit: '50kb' }));
+// 일반 요청은 50KB까지, 메뉴 사진 업로드만 2MB까지 허용
+const smallJson = express.json({ limit: '50kb' });
+const imageJson = express.json({ limit: '2mb' });
+app.use((req, res, next) => (/^\/api\/admin\/menus\/\d+\/image$/.test(req.path) ? imageJson : smallJson)(req, res, next));
 
 class HttpError extends Error {
   constructor(status, message, extra) {
@@ -65,10 +68,22 @@ app.get('/api/truck', wrap(async (req, res) => {
 
 app.get('/api/menus', wrap(async (req, res) => {
   const { rows } = await pool.query(
-    'SELECT id, name, description, price, emoji, sold_out FROM menus WHERE truck_id = $1 AND NOT is_deleted ORDER BY sort_order, id',
+    `SELECT id, name, description, price, emoji, sold_out,
+            CASE WHEN image_version IS NULL THEN NULL ELSE '/api/menus/' || id || '/image?v=' || image_version END AS image_url
+     FROM menus WHERE truck_id = $1 AND NOT is_deleted ORDER BY sort_order, id`,
     [TRUCK_ID]
   );
   res.json(rows);
+}));
+
+// 메뉴 사진 (주소에 버전이 붙어 있어 내용이 바뀌면 주소도 바뀜 → 길게 캐시해도 안전)
+app.get('/api/menus/:id/image', wrap(async (req, res) => {
+  const { rows } = await pool.query('SELECT content_type, data FROM menu_images WHERE menu_id = $1', [Number(req.params.id)]);
+  if (rows.length === 0) return res.status(404).end();
+  res.set('Content-Type', rows[0].content_type);
+  res.set('Cache-Control', 'public, max-age=604800');
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.send(rows[0].data);
 }));
 
 // 손님 모바일 주문 (결제는 모의 처리 후 주문 생성)
@@ -214,7 +229,7 @@ app.post('/api/admin/menus', requireAdmin, wrap(async (req, res) => {
   const { rows } = await pool.query(
     `INSERT INTO menus (truck_id, name, description, price, emoji, sort_order)
      VALUES ($1, $2, $3, $4, $5, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM menus WHERE truck_id = $1))
-     RETURNING id, name, description, price, emoji, sold_out`,
+     RETURNING id, name, description, price, emoji, sold_out, NULL::text AS image_url`,
     [TRUCK_ID, m.name, m.description, m.price, m.emoji]
   );
   console.log(`[menu] 추가: ${m.name} ${m.price}원`);
@@ -239,6 +254,47 @@ app.patch('/api/admin/menus/:id', requireAdmin, wrap(async (req, res) => {
   );
   if (rows.length === 0) throw new HttpError(404, '메뉴를 찾을 수 없습니다.');
   res.json(rows[0]);
+}));
+
+// 메뉴 사진 등록/교체 (브라우저에서 축소한 data URL을 받음)
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+app.put('/api/admin/menus/:id/image', requireAdmin, wrap(async (req, res) => {
+  const match = /^data:(image\/[a-z]+);base64,([A-Za-z0-9+/=]+)$/.exec(String(req.body.dataUrl || ''));
+  if (!match || !IMAGE_TYPES.includes(match[1])) throw new HttpError(400, 'JPG, PNG, WebP 사진만 올릴 수 있습니다.');
+  const data = Buffer.from(match[2], 'base64');
+  if (data.length === 0 || data.length > 1024 * 1024) throw new HttpError(400, '사진은 1MB 이하만 올릴 수 있습니다.');
+  const id = Number(req.params.id);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query(
+      `UPDATE menus SET image_version = COALESCE(image_version, 0) + 1, updated_at = now()
+       WHERE id = $1 AND truck_id = $2 AND NOT is_deleted RETURNING id, name, image_version`,
+      [id, TRUCK_ID]
+    );
+    if (rows.length === 0) throw new HttpError(404, '메뉴를 찾을 수 없습니다.');
+    await client.query(
+      `INSERT INTO menu_images (menu_id, content_type, data, updated_at) VALUES ($1, $2, $3, now())
+       ON CONFLICT (menu_id) DO UPDATE SET content_type = EXCLUDED.content_type, data = EXCLUDED.data, updated_at = now()`,
+      [id, match[1], data]
+    );
+    await client.query('COMMIT');
+    console.log(`[menu] 사진 등록: ${rows[0].name} (${Math.round(data.length / 1024)}KB)`);
+    res.json({ ok: true, image_url: `/api/menus/${id}/image?v=${rows[0].image_version}` });
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}));
+
+// 메뉴 사진 삭제 → 아이콘으로 표시
+app.delete('/api/admin/menus/:id/image', requireAdmin, wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  await pool.query('DELETE FROM menu_images WHERE menu_id = $1', [id]);
+  await pool.query('UPDATE menus SET image_version = NULL, updated_at = now() WHERE id = $1 AND truck_id = $2', [id, TRUCK_ID]);
+  res.json({ ok: true });
 }));
 
 // 메뉴 삭제 (숨김 처리 → 손님 화면/현장 주문에서 사라지고, 지난 주문 내역은 유지)
@@ -378,6 +434,7 @@ app.use('/api', (req, res) => res.status(404).json({ error: '없는 API입니다
 app.use((err, req, res, next) => {
   if (err instanceof HttpError) return res.status(err.status).json({ error: err.message, ...(err.extra || {}) });
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: '요청 형식이 올바르지 않습니다.' });
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: '보낸 데이터가 너무 큽니다. (사진은 1MB 이하)' });
   console.error('[error]', err);
   res.status(500).json({ error: '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.' });
 });
