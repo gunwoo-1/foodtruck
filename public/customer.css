@@ -1,0 +1,151 @@
+/* ===== 손님 화면 (모바일 웹) ===== */
+body { padding-bottom: 120px; }
+
+/* 헤더 */
+header {
+  position: sticky; top: 0; z-index: 50;
+  background: linear-gradient(135deg, #ff7a2e 0%, #ff5a1f 100%);
+  color: #fff; padding: calc(18px + env(safe-area-inset-top)) 18px 14px;
+  border-radius: 0 0 24px 24px; box-shadow: 0 8px 24px rgba(255, 90, 31, .25);
+}
+header h1 { margin: 0; font-size: 22px; font-weight: 900; letter-spacing: -0.03em; }
+header p { margin: 4px 0 14px; font-size: 13px; opacity: .92; line-height: 1.45; }
+
+/* 탭: 세그먼트 컨트롤 */
+.tabs {
+  display: flex; gap: 4px; padding: 4px; border-radius: 14px;
+  background: rgba(255, 255, 255, .18);
+}
+.tabs button {
+  flex: 1; padding: 10px 0; background: transparent; color: rgba(255, 255, 255, .88);
+  font-weight: 800; font-size: 14px; border-radius: 11px;
+}
+.tabs button.active { background: #fff; color: var(--brand-dark); box-shadow: 0 2px 8px rgba(0, 0, 0, .12); }
+
+main { max-width: 560px; margin: 0 auto; padding: 18px 16px; }
+
+/* 메뉴 카드 */
+.menu-item {
+  display: flex; gap: 14px; padding: 14px; margin-bottom: 12px; align-items: center;
+  position: relative; overflow: hidden;
+}
+.menu-item .emoji {
+  font-size: 38px; width: 76px; height: 76px; flex-shrink: 0; border-radius: 18px;
+  display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(145deg, #fff3e8, #ffe6d1);
+}
+.menu-item .info { flex: 1; min-width: 0; }
+.menu-item h3 { margin: 0 0 4px; font-size: 16px; font-weight: 800; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.menu-item .desc { font-size: 13px; color: var(--muted); margin: 0 0 8px; line-height: 1.4; }
+.menu-item .price { font-weight: 900; font-size: 16px; color: var(--text); }
+.menu-item.soldout { background: #faf9f7; }
+.menu-item.soldout .emoji { filter: grayscale(1); opacity: .5; background: var(--grey-soft); }
+.menu-item.soldout h3, .menu-item.soldout .price { color: var(--muted); }
+.menu-item.soldout .price { text-decoration: line-through; }
+
+/* 수량 스테퍼 */
+.qty {
+  display: flex; align-items: center; gap: 2px; padding: 3px;
+  background: var(--brand-soft); border-radius: 999px;
+}
+.qty button {
+  width: 34px; height: 34px; border-radius: 50%; background: #fff; color: var(--brand-dark);
+  font-size: 18px; font-weight: 900; box-shadow: var(--shadow-sm); line-height: 1;
+}
+.qty button[data-inc] { background: var(--brand); color: #fff; }
+.qty button:disabled { opacity: .35; }
+.qty span { min-width: 24px; text-align: center; font-weight: 900; color: var(--brand-dark); }
+
+/* 하단 장바구니 바 (떠 있는 형태) */
+.cartbar {
+  position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 60;
+}
+.cartbar .inner {
+  max-width: 536px; margin: 0 auto; display: flex; gap: 12px; align-items: center;
+  background: #1f1a16; color: #fff; padding: 10px 10px 10px 20px; border-radius: 20px;
+  box-shadow: var(--shadow-lg);
+}
+.cartbar .sum { flex: 1; line-height: 1.25; }
+.cartbar .sum .muted { color: rgba(255, 255, 255, .65); font-size: 12px; font-weight: 700; }
+.cartbar .sum b { font-size: 19px; font-weight: 900; }
+.cartbar .btn { min-width: 120px; box-shadow: none; }
+.cartbar .btn:disabled { background: #4a4440; opacity: 1; color: rgba(255, 255, 255, .5); }
+
+/* 알림 카드 */
+.notice {
+  padding: 14px 16px; font-size: 14px; margin-bottom: 14px; line-height: 1.55;
+  background: var(--warn-soft); border: 1px solid #fde68a; color: #78350f; font-weight: 600;
+}
+
+/* 상태 조회 */
+.lookup { display: flex; gap: 8px; margin-bottom: 12px; }
+.lookup input {
+  flex: 1; min-width: 0; padding: 0 16px; height: 52px; border: 1px solid var(--line); border-radius: 14px;
+  font-size: 18px; font-weight: 700; background: #fff; box-shadow: var(--shadow-sm);
+}
+.lookup .btn { height: 52px; min-width: 80px; }
+.mine { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; align-items: center; }
+.mine button {
+  background: #fff; border: 1px solid var(--line); padding: 7px 14px; border-radius: 999px;
+  font-weight: 800; font-size: 13px; box-shadow: var(--shadow-sm);
+}
+.mine button:hover { border-color: var(--brand); color: var(--brand-dark); }
+
+.tracker { padding: 26px 20px 20px; text-align: center; box-shadow: var(--shadow); }
+.tracker .no-label { font-size: 13px; color: var(--muted); font-weight: 700; display: flex; justify-content: center; gap: 6px; align-items: center; }
+.tracker .no {
+  font-size: 64px; font-weight: 900; color: var(--brand); line-height: 1; margin: 10px 0 8px;
+  letter-spacing: -0.04em; font-variant-numeric: tabular-nums;
+}
+
+/* 진행 단계 */
+.steps { display: flex; margin: 22px 4px 18px; position: relative; }
+.steps::before {
+  content: ''; position: absolute; top: 17px; left: 17%; right: 17%; height: 4px;
+  background: var(--grey-soft); border-radius: 4px;
+}
+.step { flex: 1; position: relative; font-size: 13px; color: var(--muted); font-weight: 800; }
+.step .dot {
+  width: 38px; height: 38px; border-radius: 50%; background: #fff; border: 3px solid #e7e2db;
+  margin: 0 auto 8px; display: flex; align-items: center; justify-content: center; font-size: 15px;
+  position: relative; z-index: 1;
+}
+.step.on { color: var(--text); }
+.step.on .dot { border-color: var(--brand); background: var(--brand); color: #fff; box-shadow: 0 0 0 5px var(--brand-soft); }
+
+.status-msg { font-size: 17px; font-weight: 800; margin: 6px 0; }
+.status-msg.done { color: var(--ok); }
+.items-list {
+  text-align: left; margin-top: 18px; padding: 14px 16px; font-size: 14px;
+  background: #fbf8f4; border-radius: 14px;
+}
+.items-list div { display: flex; justify-content: space-between; padding: 4px 0; }
+.items-list div:last-child { border-top: 1px dashed #e5ded5; margin-top: 6px; padding-top: 10px; }
+
+.done-banner {
+  background: linear-gradient(135deg, #22c55e, #16a34a); color: #fff; border-radius: 16px; padding: 16px;
+  font-weight: 800; font-size: 17px; line-height: 1.45; box-shadow: 0 8px 20px rgba(22, 163, 74, .3);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+@keyframes pulse { 50% { transform: scale(1.025); } }
+.cancel-banner {
+  background: var(--grey-soft); color: #374151; border-radius: 16px; padding: 16px;
+  font-weight: 600; line-height: 1.6; font-size: 14px;
+}
+.cancel-banner b { color: var(--danger); font-size: 17px; font-weight: 900; }
+
+/* 결제(바텀시트) */
+.checkout-line { display: flex; justify-content: space-between; padding: 8px 0; font-size: 15px; border-bottom: 1px solid #f6f1ea; }
+.pay-box {
+  border: 2px solid var(--brand); background: var(--brand-soft); border-radius: 16px;
+  padding: 14px 16px; margin: 16px 0; font-size: 15px;
+}
+.pay-box small { color: var(--sub); display: block; margin-top: 6px; font-size: 12px; line-height: 1.5; }
+.total-line {
+  display: flex; justify-content: space-between; font-size: 20px; font-weight: 900;
+  padding-top: 12px; margin-top: 4px;
+}
+.total-line span:last-child { color: var(--brand-dark); }
+.modal .btn.block { min-height: 54px; font-size: 16px; }
+
+.empty { text-align: center; padding: 48px 0; color: var(--muted); font-weight: 600; }

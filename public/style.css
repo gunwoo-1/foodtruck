@@ -1,67 +1,111 @@
+/* ===== 공통 디자인 토큰 ===== */
 :root {
-  --bg: #f6f4ef;
-  --card: #ffffff;
-  --text: #1f1d1a;
-  --muted: #6f6a62;
-  --line: #e6e1d8;
-  --brand: #e8590c;
-  --brand-dark: #c44606;
-  --ok: #2b8a3e;
-  --info: #1971c2;
-  --warn: #e67700;
-  --danger: #c92a2a;
-  --radius: 14px;
+  --bg: #fff8f1;
+  --surface: #ffffff;
+  --text: #1d1b19;
+  --sub: #57524c;
+  --muted: #8a847c;
+  --line: #efe6db;
+  --brand: #ff6b1a;
+  --brand-dark: #e8560a;
+  --brand-soft: #fff0e3;
+  --ok: #16a34a;
+  --ok-soft: #dcfce7;
+  --info: #2563eb;
+  --info-soft: #dbeafe;
+  --warn: #d97706;
+  --warn-soft: #fef3c7;
+  --danger: #dc2626;
+  --danger-soft: #fee2e2;
+  --grey: #6b7280;
+  --grey-soft: #f1f1ef;
+  --radius: 18px;
+  --shadow-sm: 0 1px 2px rgba(41, 28, 15, .06), 0 1px 1px rgba(41, 28, 15, .03);
+  --shadow: 0 6px 20px rgba(41, 28, 15, .08);
+  --shadow-lg: 0 18px 40px rgba(41, 28, 15, .18);
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
 body {
-  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
   background: var(--bg);
   color: var(--text);
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
 }
-button { font: inherit; cursor: pointer; border: none; border-radius: 10px; }
-button:disabled { cursor: not-allowed; opacity: .45; }
-input, select { font: inherit; }
+button { font: inherit; cursor: pointer; border: none; border-radius: 12px; transition: background .15s, transform .1s, box-shadow .15s, color .15s; }
+button:active:not(:disabled) { transform: scale(.97); }
+button:disabled { cursor: not-allowed; opacity: .4; }
+input, select { font: inherit; color: inherit; }
+input:focus, select:focus { outline: 2px solid var(--brand); outline-offset: 1px; }
 .hidden { display: none !important; }
-
-.btn { padding: 12px 16px; font-weight: 700; background: var(--brand); color: #fff; }
-.btn:hover:not(:disabled) { background: var(--brand-dark); }
-.btn.secondary { background: #ece7de; color: var(--text); }
-.btn.ghost { background: transparent; color: var(--muted); border: 1px solid var(--line); }
-.btn.block { width: 100%; }
-
-.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
-
-.badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
-.badge.RECEIVED { background: #fff3bf; color: #8a5a00; }
-.badge.COOKING  { background: #d0ebff; color: #0b4f8a; }
-.badge.DONE     { background: #d3f9d8; color: #1b5e2a; }
-.badge.CANCELED { background: #e9ecef; color: #495057; }
-.badge.REFUND_PENDING { background: #ffe3e3; color: var(--danger); }
-.badge.REFUNDED { background: #e9ecef; color: #495057; }
-.badge.ONSITE   { background: #f1e3d3; color: #7a4a1d; }
-.badge.MOBILE   { background: #e5dbff; color: #4c2a9c; }
-.badge.soldout  { background: #ffe3e3; color: var(--danger); }
-
-.toast {
-  position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%);
-  background: #222; color: #fff; padding: 12px 18px; border-radius: 12px;
-  font-size: 14px; z-index: 1000; max-width: 90vw; box-shadow: 0 6px 20px rgba(0,0,0,.2);
-}
-.toast.error { background: var(--danger); }
-
-.modal-back {
-  position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 900;
-  display: flex; align-items: flex-end; justify-content: center;
-}
-.modal {
-  background: #fff; width: 100%; max-width: 520px; border-radius: 20px 20px 0 0;
-  padding: 22px 20px 26px; max-height: 88vh; overflow: auto;
-}
-@media (min-width: 700px) {
-  .modal-back { align-items: center; }
-  .modal { border-radius: 20px; }
-}
 .muted { color: var(--muted); }
 .price { font-variant-numeric: tabular-nums; }
+
+/* ===== 버튼 ===== */
+.btn {
+  min-height: 46px; padding: 0 18px; font-weight: 800; font-size: 15px;
+  background: var(--brand); color: #fff; border-radius: 14px;
+  box-shadow: 0 4px 12px rgba(255, 107, 26, .28);
+}
+.btn:hover:not(:disabled) { background: var(--brand-dark); }
+.btn.secondary { background: var(--grey-soft); color: var(--text); box-shadow: none; }
+.btn.secondary:hover:not(:disabled) { background: #e7e5e1; }
+.btn.ghost { background: transparent; color: var(--sub); border: 1px solid var(--line); box-shadow: none; }
+.btn.ghost:hover:not(:disabled) { background: var(--grey-soft); }
+.btn.block { width: 100%; }
+
+/* ===== 카드 ===== */
+.card { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow-sm); border: 1px solid rgba(239, 230, 219, .7); }
+
+/* ===== 배지 ===== */
+.badge {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 800; white-space: nowrap; line-height: 1.5;
+}
+.badge.RECEIVED { background: var(--warn-soft); color: #92400e; }
+.badge.COOKING  { background: var(--info-soft); color: #1e40af; }
+.badge.DONE     { background: var(--ok-soft); color: #166534; }
+.badge.CANCELED { background: var(--grey-soft); color: #4b5563; }
+.badge.ONSITE   { background: #f5ebe0; color: #7c4a1e; }
+.badge.MOBILE   { background: #ede9fe; color: #5b21b6; }
+.badge.soldout  { background: var(--danger-soft); color: var(--danger); }
+.badge.REFUND_PENDING { background: var(--danger-soft); color: #b91c1c; }
+.badge.REFUNDED { background: var(--grey-soft); color: #4b5563; }
+
+/* ===== 토스트 ===== */
+.toast {
+  position: fixed; left: 50%; bottom: 104px; transform: translateX(-50%);
+  background: rgba(29, 27, 25, .94); color: #fff; padding: 13px 20px; border-radius: 999px;
+  font-size: 14px; font-weight: 700; z-index: 1000; max-width: 92vw; text-align: center;
+  box-shadow: var(--shadow-lg); animation: toastIn .25s ease-out;
+}
+.toast.error { background: rgba(220, 38, 38, .96); }
+@keyframes toastIn { from { opacity: 0; transform: translate(-50%, 12px); } }
+
+/* ===== 모달 (모바일: 바텀시트) ===== */
+.modal-back {
+  position: fixed; inset: 0; background: rgba(20, 14, 8, .45); z-index: 900;
+  display: flex; align-items: flex-end; justify-content: center;
+  backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+  animation: fadeIn .2s ease-out;
+}
+.modal {
+  background: #fff; width: 100%; max-width: 520px; border-radius: 26px 26px 0 0;
+  padding: 26px 22px calc(26px + env(safe-area-inset-bottom)); max-height: 90vh; overflow: auto;
+  box-shadow: var(--shadow-lg); position: relative; animation: sheetUp .25s ease-out;
+}
+.modal::before {
+  content: ''; position: absolute; top: 9px; left: 50%; transform: translateX(-50%);
+  width: 40px; height: 5px; border-radius: 99px; background: #e5ded5;
+}
+.modal h2 { font-size: 20px; letter-spacing: -0.02em; }
+@media (min-width: 700px) {
+  .modal-back { align-items: center; }
+  .modal { border-radius: 24px; }
+  .modal::before { display: none; }
+}
+@keyframes fadeIn { from { opacity: 0; } }
+@keyframes sheetUp { from { transform: translateY(40px); opacity: .6; } }
