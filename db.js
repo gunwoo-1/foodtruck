@@ -85,6 +85,18 @@ CREATE TABLE IF NOT EXISTS order_items (
   quantity    INT  NOT NULL CHECK (quantity > 0)
 );
 CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items (order_id);
+
+-- v2: 모바일 주문 일시중지
+ALTER TABLE trucks ADD COLUMN IF NOT EXISTS accepting_mobile BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE trucks ADD COLUMN IF NOT EXISTS paused_at TIMESTAMPTZ;
+
+-- v2: 주문 취소 + 환불 추적 (결제는 외부 POS/계좌에서 처리하므로 환불 여부만 기록)
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS canceled_at   TIMESTAMPTZ;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS cancel_reason TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS refunded_at   TIMESTAMPTZ;
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check;
+ALTER TABLE orders ADD CONSTRAINT orders_status_check
+  CHECK (status IN ('RECEIVED', 'COOKING', 'DONE', 'CANCELED'));
 `;
 
 const SEED_MENUS = [

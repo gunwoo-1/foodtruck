@@ -58,6 +58,21 @@
   .order.RECEIVED { border-left-color: #fab005; }
   .order.COOKING { border-left-color: var(--info); }
   .order.DONE { border-left-color: var(--ok); opacity: .6; }
+  .order.CANCELED { border-left-color: #868e96; background: #f8f9fa; }
+  .order.CANCELED .items { text-decoration: line-through; color: var(--muted); }
+  .order .act .btn.small { padding: 6px 10px; min-width: 0; font-size: 12px; }
+  .btn.refund { background: var(--danger); }
+  #pauseBtn.on { background: var(--ok); color: #fff; }
+  #pauseBtn.off { background: var(--danger); color: #fff; animation: blink 1.4s ease-in-out infinite; }
+  @keyframes blink { 50% { opacity: .65; } }
+  .pause-banner {
+    background: #ffe3e3; border: 1px solid #ffa8a8; color: #a51111; padding: 12px 16px; border-radius: 12px;
+    margin-bottom: 14px; font-weight: 700; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  }
+  .pause-banner .btn { margin-left: auto; padding: 8px 14px; background: var(--ok); }
+  .reasons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px 0; }
+  .reasons button { padding: 14px 8px; background: #fbf8f3; border: 1px solid var(--line); font-weight: 700; }
+  .reasons button:hover { border-color: var(--danger); color: var(--danger); }
   .order.new { animation: flash 1s ease-in-out 3; }
   @keyframes flash { 50% { background: #fff3bf; } }
   .order .no { font-size: 30px; font-weight: 900; text-align: center; line-height: 1; }
@@ -120,11 +135,16 @@
     <button data-tab="orders" class="active">주문 접수·관리</button>
     <button data-tab="menus">메뉴·품절</button>
     <button data-tab="history">영업 내역</button>
+    <button id="pauseBtn" class="on" title="손님이 몰릴 때 모바일 주문을 잠시 멈춥니다">📱 모바일 주문 받는 중</button>
     <button id="soundBtn" title="새 주문 알림음">🔔 알림 켜짐</button>
   </nav>
 </header>
 
 <main>
+  <div id="pauseBanner" class="pause-banner hidden">
+    <span>⏸ 모바일 주문 일시중지 중 (<span id="pausedAt"></span>부터) · 손님 화면에서 새 주문을 받지 않습니다. 현장 주문과 기존 주문 처리는 계속됩니다.</span>
+    <button class="btn" id="resumeBtn">모바일 주문 재개</button>
+  </div>
   <!-- 주문 접수·관리 -->
   <section id="tab-orders" class="layout">
     <div class="card panel">
@@ -149,6 +169,7 @@
           <span class="badge RECEIVED" id="cntR">접수 0</span>
           <span class="badge COOKING" id="cntC">조리중 0</span>
           <span class="badge DONE" id="cntD">완료 0</span>
+          <span class="badge CANCELED" id="cntX">취소 0</span>
         </div>
         <div class="filter">
           <button data-filter="active" class="active">진행중</button>
@@ -178,6 +199,20 @@
   </section>
 </main>
 
+<div class="modal-back hidden" id="cancelModal">
+  <div class="modal">
+    <h2 style="margin:0">주문 <span id="cancelNo"></span>번 취소</h2>
+    <p class="muted" style="font-size:13px;margin:6px 0 0">취소 사유를 선택하세요. 결제 금액은 <b>'환불 필요'</b>로 표시되며, POS 결제 취소·계좌 환불을 마친 뒤 '환불 완료'를 눌러 주세요.</p>
+    <div class="reasons">
+      <button data-reason="재료 소진">🥕 재료 소진</button>
+      <button data-reason="손님 요청">🙋 손님 요청</button>
+      <button data-reason="주문 입력 실수">✏️ 주문 입력 실수</button>
+      <button data-reason="기타">기타</button>
+    </div>
+    <button class="btn ghost block" id="cancelClose">닫기 (취소하지 않음)</button>
+  </div>
+</div>
+
 <div class="modal-back hidden" id="issuedModal">
   <div class="modal issued">
     <p class="muted" style="margin:0">현장 주문 접수 완료 · 손님께 번호를 안내하세요</p>
@@ -188,7 +223,8 @@
 </div>
 
 <script>
-const STATUS_LABEL = { RECEIVED: '접수', COOKING: '조리중', DONE: '완료' };
+const STATUS_LABEL = { RECEIVED: '접수', COOKING: '조리중', DONE: '완료', CANCELED: '취소' };
+const PAYST_LABEL = { PAID: '결제완료', REFUND_PENDING: '환불 필요', REFUNDED: '환불 완료' };
 const PAY_LABEL = { CARD_POS: '카드(POS)', BANK_TRANSFER: '계좌이체', CASH: '현금', MOBILE_PAY: '앱 결제' };
 const CH_LABEL = { ONSITE: '현장', MOBILE: '모바일' };
 const won = (n) => Number(n).toLocaleString('ko-KR') + '원';
@@ -205,6 +241,8 @@ let knownIds = null;
 let soundOn = true;
 let histData = null;
 let pollTimer = null;
+let truck = null;
+let cancelTarget = null;
 
 function toast(msg, isError) {
   const t = document.createElement('div');
@@ -260,6 +298,32 @@ $('soundBtn').onclick = () => {
   $('soundBtn').textContent = soundOn ? '🔔 알림 켜짐' : '🔕 알림 꺼짐';
   if (soundOn) beep();
 };
+
+// ---------- 모바일 주문 일시중지 ----------
+async function loadTruck() {
+  try { truck = await api('/api/truck'); renderPause(); } catch {}
+}
+function renderPause() {
+  if (!truck) return;
+  $('truckName').textContent = '🚚 ' + truck.name + ' 운영';
+  const on = truck.accepting_mobile;
+  $('pauseBtn').className = on ? 'on' : 'off';
+  $('pauseBtn').textContent = on ? '📱 모바일 주문 받는 중' : '⏸ 모바일 주문 중지됨';
+  $('pauseBanner').classList.toggle('hidden', on);
+  $('pausedAt').textContent = hm(truck.paused_at);
+}
+async function togglePause() {
+  if (!truck) return;
+  const next = !truck.accepting_mobile;
+  if (!next && !confirm('모바일 주문을 일시중지할까요?\n\n· 손님 화면에서 새 주문이 막히고 안내 문구가 표시됩니다.\n· 현장 주문, 이미 받은 주문 처리, 손님 상태 조회는 그대로 됩니다.')) return;
+  try {
+    truck = await api('/api/admin/truck', { method: 'PATCH', body: JSON.stringify({ acceptingMobile: next }) });
+    renderPause();
+    toast(next ? '모바일 주문을 다시 받습니다' : '모바일 주문을 일시중지했습니다');
+  } catch (err) { toast(err.message, true); }
+}
+$('pauseBtn').onclick = togglePause;
+$('resumeBtn').onclick = togglePause;
 
 // ---------- 탭 ----------
 document.querySelectorAll('header nav [data-tab]').forEach((b) => b.onclick = () => {
@@ -376,12 +440,16 @@ async function loadOrders() {
 }
 
 function renderOrders(newIds = []) {
-  const c = { RECEIVED: 0, COOKING: 0, DONE: 0 };
+  const c = { RECEIVED: 0, COOKING: 0, DONE: 0, CANCELED: 0 };
   orders.forEach((o) => c[o.status]++);
   $('cntR').textContent = `접수 ${c.RECEIVED}`;
   $('cntC').textContent = `조리중 ${c.COOKING}`;
   $('cntD').textContent = `완료 ${c.DONE}`;
-  const list = filter === 'active' ? orders.filter((o) => o.status !== 'DONE') : orders;
+  $('cntX').textContent = `취소 ${c.CANCELED}`;
+  // 진행중 = 접수/조리중 + 환불이 아직 안 끝난 취소 주문 (빠뜨리지 않도록)
+  const list = filter === 'active'
+    ? orders.filter((o) => o.status === 'RECEIVED' || o.status === 'COOKING' || o.payment_status === 'REFUND_PENDING')
+    : orders;
   if (!list.length) {
     $('orderList').innerHTML = `<div class="card empty">${filter === 'active' ? '진행 중인 주문이 없습니다 👍' : '오늘 주문이 아직 없습니다'}</div>`;
     return;
@@ -389,18 +457,29 @@ function renderOrders(newIds = []) {
   const now = Date.now();
   $('orderList').innerHTML = list.map((o) => {
     const mins = Math.floor((now - new Date(o.created_at)) / 60000);
-    const action = o.status === 'RECEIVED'
-      ? `<button class="btn cook" data-status="COOKING" data-id="${o.id}">조리 시작 ▶</button>`
-      : o.status === 'COOKING'
-        ? `<button class="btn done" data-status="DONE" data-id="${o.id}">완료 처리 ✓</button>`
-        : `<span class="muted" style="font-size:12px">완료 ${hm(o.done_at)}</span>`;
+    const cancelBtn = `<button class="btn ghost small" data-cancel="${o.id}" data-no="${o.order_no}">주문 취소</button>`;
+    let action;
+    if (o.status === 'RECEIVED') {
+      action = `<button class="btn cook" data-status="COOKING" data-id="${o.id}">조리 시작 ▶</button>${cancelBtn}`;
+    } else if (o.status === 'COOKING') {
+      action = `<button class="btn done" data-status="DONE" data-id="${o.id}">완료 처리 ✓</button>${cancelBtn}`;
+    } else if (o.status === 'DONE') {
+      action = `<span class="muted" style="font-size:12px">완료 ${hm(o.done_at)}</span>`;
+    } else {
+      action = o.payment_status === 'REFUND_PENDING'
+        ? `<button class="btn refund small" data-refund="${o.id}" data-no="${o.order_no}">환불 완료 처리</button>`
+        : `<span class="muted" style="font-size:12px">환불 완료 ${hm(o.refunded_at)}</span>`;
+    }
+    const active = o.status === 'RECEIVED' || o.status === 'COOKING';
     return `
     <div class="card order ${o.status} ${newIds.includes(o.id) ? 'new' : ''}">
       <div class="no">${o.order_no}<small>주문번호</small></div>
       <div>
-        <div><span class="badge ${o.channel}">${CH_LABEL[o.channel]}</span> <span class="badge ${o.status}">${STATUS_LABEL[o.status]}</span></div>
+        <div><span class="badge ${o.channel}">${CH_LABEL[o.channel]}</span> <span class="badge ${o.status}">${STATUS_LABEL[o.status]}</span>
+          ${o.status === 'CANCELED' ? `<span class="badge ${o.payment_status}">${PAYST_LABEL[o.payment_status]}</span>` : ''}</div>
         <div class="items" style="margin-top:5px">${o.items.map((i) => `${esc(i.name)} ×${i.qty}`).join(', ')}</div>
-        <div class="meta">${hm(o.created_at)} 접수${o.status !== 'DONE' ? ` · ${mins}분 경과` : ''} · ${won(o.total_amount)} · ${PAY_LABEL[o.payment_method] || o.payment_method} 결제완료</div>
+        <div class="meta">${hm(o.created_at)} 접수${active ? ` · ${mins}분 경과` : ''} · ${won(o.total_amount)} · ${PAY_LABEL[o.payment_method] || o.payment_method} ${PAYST_LABEL[o.payment_status] || ''}
+          ${o.status === 'CANCELED' ? `<br>❌ ${hm(o.canceled_at)} 취소 · 사유: ${esc(o.cancel_reason || '-')}` : ''}</div>
       </div>
       <div class="act">${action}</div>
     </div>`;
@@ -414,6 +493,23 @@ document.querySelectorAll('.filter button').forEach((b) => b.onclick = () => {
 });
 
 $('orderList').addEventListener('click', async (e) => {
+  const cancel = e.target.closest('[data-cancel]');
+  if (cancel) {
+    cancelTarget = { id: cancel.dataset.cancel, no: cancel.dataset.no };
+    $('cancelNo').textContent = cancelTarget.no;
+    $('cancelModal').classList.remove('hidden');
+    return;
+  }
+  const refund = e.target.closest('[data-refund]');
+  if (refund) {
+    if (!confirm(`${refund.dataset.no}번 주문의 환불(POS 결제 취소 / 계좌 환불)을 마쳤나요?`)) return;
+    refund.disabled = true;
+    try {
+      await api(`/api/admin/orders/${refund.dataset.refund}/refund`, { method: 'PATCH' });
+      toast(`${refund.dataset.no}번 환불 완료 처리`);
+    } catch (err) { toast(err.message, true); }
+    return loadOrders();
+  }
   const b = e.target.closest('[data-status]');
   if (!b) return;
   b.disabled = true;
@@ -422,6 +518,21 @@ $('orderList').addEventListener('click', async (e) => {
   } catch (err) { toast(err.message, true); }
   loadOrders();
 });
+
+// 취소 사유 선택 → 취소 실행
+$('cancelModal').addEventListener('click', async (e) => {
+  const r = e.target.closest('[data-reason]');
+  if (!r || !cancelTarget) return;
+  const target = cancelTarget;
+  cancelTarget = null;
+  $('cancelModal').classList.add('hidden');
+  try {
+    await api(`/api/admin/orders/${target.id}/cancel`, { method: 'POST', body: JSON.stringify({ reason: r.dataset.reason }) });
+    toast(`${target.no}번 주문 취소됨 (${r.dataset.reason}) · 환불 필요`);
+  } catch (err) { toast(err.message, true); }
+  loadOrders();
+});
+$('cancelClose').onclick = () => { cancelTarget = null; $('cancelModal').classList.add('hidden'); };
 
 // ---------- 영업 내역 ----------
 async function loadHistory(date) {
@@ -444,9 +555,11 @@ function renderHistory() {
   const { summary: s, list } = histData;
   $('histBody').innerHTML = `
     ${s.open_orders > 0 ? `<div class="warn">⚠️ 완료 처리되지 않은 주문이 ${s.open_orders}건 있습니다. 빠뜨린 주문이 없는지 확인하세요.</div>` : ''}
+    ${s.refund_pending > 0 ? `<div class="warn">💸 환불이 끝나지 않은 취소 주문이 ${s.refund_pending}건 있습니다.</div>` : ''}
     <div class="stats">
-      <div class="card stat"><div class="k">총 주문</div><div class="v">${s.total_orders}건</div><div class="s">완료 ${s.done_orders} · 미완료 ${s.open_orders}</div></div>
-      <div class="card stat"><div class="k">총 매출</div><div class="v">${won(s.revenue)}</div></div>
+      <div class="card stat"><div class="k">총 주문</div><div class="v">${s.total_orders}건</div><div class="s">완료 ${s.done_orders} · 미완료 ${s.open_orders} · 취소 ${s.canceled_orders}</div></div>
+      <div class="card stat"><div class="k">총 매출 (취소 제외)</div><div class="v">${won(s.revenue)}</div></div>
+      <div class="card stat"><div class="k">취소</div><div class="v">${s.canceled_orders}건</div><div class="s">${won(s.canceled_amount)} · 환불 대기 ${s.refund_pending}건</div></div>
       <div class="card stat"><div class="k">현장 주문</div><div class="v">${s.onsite_orders}건</div><div class="s">${won(s.onsite_revenue)}</div></div>
       <div class="card stat"><div class="k">모바일 주문</div><div class="v">${s.mobile_orders}건</div><div class="s">${won(s.mobile_revenue)}</div></div>
     </div>
@@ -464,8 +577,10 @@ function renderHistory() {
             <td><b>${o.order_no}</b></td><td>${hm(o.created_at)}</td>
             <td><span class="badge ${o.channel}">${CH_LABEL[o.channel]}</span></td>
             <td>${o.items.map((i) => `${esc(i.name)} ×${i.qty}`).join('<br>')}</td>
-            <td class="r">${won(o.total_amount)}</td><td>${PAY_LABEL[o.payment_method] || o.payment_method}</td>
-            <td><span class="badge ${o.status}">${STATUS_LABEL[o.status]}</span></td>
+            <td class="r">${won(o.total_amount)}</td>
+            <td>${PAY_LABEL[o.payment_method] || o.payment_method}<br><span class="badge ${o.payment_status === 'PAID' ? 'DONE' : o.payment_status}">${PAYST_LABEL[o.payment_status] || ''}</span></td>
+            <td><span class="badge ${o.status}">${STATUS_LABEL[o.status]}</span>
+              ${o.status === 'CANCELED' ? `<div class="muted" style="font-size:12px;margin-top:3px">${hm(o.canceled_at)} · ${esc(o.cancel_reason || '')}</div>` : ''}</td>
             <td>${hm(o.cooking_at)}</td><td>${hm(o.done_at)}</td>
           </tr>`).join('') : '<tr><td colspan="9" class="muted">이 날짜의 주문이 없습니다</td></tr>'}</tbody>
       </table>
@@ -474,11 +589,12 @@ function renderHistory() {
 
 $('csvBtn').onclick = () => {
   if (!histData) return;
-  const rows = [['영업일', '주문번호', '접수시각', '경로', '메뉴', '금액', '결제수단', '최종상태', '조리시작', '완료시각']];
+  const rows = [['영업일', '주문번호', '접수시각', '경로', '메뉴', '금액', '결제수단', '결제상태', '최종상태', '조리시작', '완료시각', '취소시각', '취소사유']];
   histData.list.forEach((o) => rows.push([
     o.business_date, o.order_no, hm(o.created_at), CH_LABEL[o.channel],
     o.items.map((i) => `${i.name} x${i.qty}`).join(' / '), o.total_amount,
-    PAY_LABEL[o.payment_method] || o.payment_method, STATUS_LABEL[o.status], hm(o.cooking_at), hm(o.done_at),
+    PAY_LABEL[o.payment_method] || o.payment_method, PAYST_LABEL[o.payment_status] || o.payment_status,
+    STATUS_LABEL[o.status], hm(o.cooking_at), hm(o.done_at), hm(o.canceled_at), o.cancel_reason || '',
   ]));
   const csv = '﻿' + rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
   const a = document.createElement('a');
@@ -495,14 +611,11 @@ function tickClock() {
 async function startApp() {
   tickClock();
   setInterval(tickClock, 30000);
-  try {
-    const t = await api('/api/truck');
-    $('truckName').textContent = '🚚 ' + t.name + ' 운영';
-  } catch {}
+  await loadTruck();
   await loadMenus().catch((e) => toast(e.message, true));
   await loadOrders();
   clearInterval(pollTimer);
-  pollTimer = setInterval(() => { loadOrders(); loadMenus().catch(() => {}); }, 3000);
+  pollTimer = setInterval(() => { loadOrders(); loadMenus().catch(() => {}); loadTruck(); }, 3000);
 }
 
 if (pin) {

@@ -42,7 +42,7 @@ function parseDate(value) {
 
 const ORDER_SELECT = `
   SELECT o.id, o.business_date, o.order_no, o.channel, o.status, o.payment_method, o.payment_status,
-         o.total_amount, o.created_at, o.cooking_at, o.done_at,
+         o.total_amount, o.created_at, o.cooking_at, o.done_at, o.canceled_at, o.cancel_reason, o.refunded_at,
          COALESCE(json_agg(json_build_object('name', i.menu_name, 'qty', i.quantity, 'price', i.unit_price)
                   ORDER BY i.id) FILTER (WHERE i.id IS NOT NULL), '[]') AS items
   FROM orders o
@@ -56,7 +56,10 @@ app.get('/health', wrap(async (req, res) => {
 }));
 
 app.get('/api/truck', wrap(async (req, res) => {
-  const { rows } = await pool.query(`SELECT id, name, ${TODAY_SQL} AS today FROM trucks WHERE id = $1`, [TRUCK_ID]);
+  const { rows } = await pool.query(
+    `SELECT id, name, accepting_mobile, paused_at, ${TODAY_SQL} AS today FROM trucks WHERE id = $1`,
+    [TRUCK_ID]
+  );
   res.json(rows[0]);
 }));
 
@@ -88,10 +91,10 @@ app.get('/api/orders/lookup', wrap(async (req, res) => {
   if (rows.length === 0) throw new HttpError(404, '오늘 접수된 주문 중 해당 번호가 없습니다.');
   const order = rows[0];
   order.waiting_ahead = 0;
-  if (order.status !== 'DONE') {
+  if (order.status === 'RECEIVED' || order.status === 'COOKING') {
     const { rows: ahead } = await pool.query(
       `SELECT COUNT(*) AS n FROM orders
-       WHERE truck_id = $1 AND business_date = $2 AND status <> 'DONE' AND id < $3`,
+       WHERE truck_id = $1 AND business_date = $2 AND status IN ('RECEIVED', 'COOKING') AND id < $3`,
       [TRUCK_ID, order.business_date, order.id]
     );
     order.waiting_ahead = ahead[0].n;
@@ -141,6 +144,52 @@ app.patch('/api/admin/orders/:id/status', requireAdmin, wrap(async (req, res) =>
   res.json({ ok: true, id, status: next });
 }));
 
+// 주문 취소 (접수/조리중만 가능) → 결제는 '환불 필요'로 표시
+app.post('/api/admin/orders/:id/cancel', requireAdmin, wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  const reason = String(req.body.reason || '').trim().slice(0, 100);
+  if (!reason) throw new HttpError(400, '취소 사유를 선택해 주세요.');
+  const { rows } = await pool.query(
+    `UPDATE orders
+     SET status = 'CANCELED', canceled_at = now(), cancel_reason = $1, payment_status = 'REFUND_PENDING'
+     WHERE id = $2 AND truck_id = $3 AND status IN ('RECEIVED', 'COOKING')
+     RETURNING id, order_no, status, payment_status`,
+    [reason, id, TRUCK_ID]
+  );
+  if (rows.length === 0) {
+    const { rows: cur } = await pool.query('SELECT status FROM orders WHERE id = $1 AND truck_id = $2', [id, TRUCK_ID]);
+    if (cur.length === 0) throw new HttpError(404, '주문을 찾을 수 없습니다.');
+    throw new HttpError(409, '완료되었거나 이미 취소된 주문은 취소할 수 없습니다.');
+  }
+  console.log(`[order] #${rows[0].order_no} 취소 (${reason})`);
+  res.json(rows[0]);
+}));
+
+// 취소 주문 환불 완료 처리 (POS 취소 / 계좌 환불을 마친 뒤)
+app.patch('/api/admin/orders/:id/refund', requireAdmin, wrap(async (req, res) => {
+  const { rows } = await pool.query(
+    `UPDATE orders SET payment_status = 'REFUNDED', refunded_at = now()
+     WHERE id = $1 AND truck_id = $2 AND status = 'CANCELED' AND payment_status = 'REFUND_PENDING'
+     RETURNING id, order_no, payment_status`,
+    [Number(req.params.id), TRUCK_ID]
+  );
+  if (rows.length === 0) throw new HttpError(409, '환불 대기 중인 취소 주문이 아닙니다.');
+  res.json(rows[0]);
+}));
+
+// 모바일 주문 일시중지 / 재개 (손님이 몰릴 때)
+app.patch('/api/admin/truck', requireAdmin, wrap(async (req, res) => {
+  if (typeof req.body.acceptingMobile !== 'boolean') throw new HttpError(400, 'acceptingMobile(true/false) 값이 필요합니다.');
+  const { rows } = await pool.query(
+    `UPDATE trucks SET accepting_mobile = $1::boolean, paused_at = CASE WHEN $1::boolean THEN NULL ELSE now() END
+     WHERE id = $2
+     RETURNING id, name, accepting_mobile, paused_at, ${TODAY_SQL} AS today`,
+    [req.body.acceptingMobile, TRUCK_ID]
+  );
+  console.log(`[truck] 모바일 주문 ${req.body.acceptingMobile ? '재개' : '일시중지'}`);
+  res.json(rows[0]);
+}));
+
 // 품절 처리 / 해제
 app.patch('/api/admin/menus/:id', requireAdmin, wrap(async (req, res) => {
   if (typeof req.body.soldOut !== 'boolean') throw new HttpError(400, 'soldOut(true/false) 값이 필요합니다.');
@@ -162,19 +211,22 @@ app.get('/api/admin/summary', requireAdmin, wrap(async (req, res) => {
       `SELECT COALESCE($2::date, ${TODAY_SQL}) AS business_date,
               COUNT(*) AS total_orders,
               COUNT(*) FILTER (WHERE status = 'DONE') AS done_orders,
-              COUNT(*) FILTER (WHERE status <> 'DONE') AS open_orders,
-              COUNT(*) FILTER (WHERE channel = 'ONSITE') AS onsite_orders,
-              COUNT(*) FILTER (WHERE channel = 'MOBILE') AS mobile_orders,
-              COALESCE(SUM(total_amount), 0) AS revenue,
-              COALESCE(SUM(total_amount) FILTER (WHERE channel = 'ONSITE'), 0) AS onsite_revenue,
-              COALESCE(SUM(total_amount) FILTER (WHERE channel = 'MOBILE'), 0) AS mobile_revenue
+              COUNT(*) FILTER (WHERE status IN ('RECEIVED', 'COOKING')) AS open_orders,
+              COUNT(*) FILTER (WHERE status = 'CANCELED') AS canceled_orders,
+              COUNT(*) FILTER (WHERE payment_status = 'REFUND_PENDING') AS refund_pending,
+              COALESCE(SUM(total_amount) FILTER (WHERE status = 'CANCELED'), 0) AS canceled_amount,
+              COUNT(*) FILTER (WHERE channel = 'ONSITE' AND status <> 'CANCELED') AS onsite_orders,
+              COUNT(*) FILTER (WHERE channel = 'MOBILE' AND status <> 'CANCELED') AS mobile_orders,
+              COALESCE(SUM(total_amount) FILTER (WHERE status <> 'CANCELED'), 0) AS revenue,
+              COALESCE(SUM(total_amount) FILTER (WHERE channel = 'ONSITE' AND status <> 'CANCELED'), 0) AS onsite_revenue,
+              COALESCE(SUM(total_amount) FILTER (WHERE channel = 'MOBILE' AND status <> 'CANCELED'), 0) AS mobile_revenue
        FROM orders WHERE ${where}`,
       params
     ),
     pool.query(
       `SELECT i.menu_name, SUM(i.quantity) AS qty, SUM(i.quantity * i.unit_price) AS amount
        FROM order_items i JOIN orders o ON o.id = i.order_id
-       WHERE o.truck_id = $1 AND o.business_date = COALESCE($2::date, ${TODAY_SQL})
+       WHERE o.truck_id = $1 AND o.business_date = COALESCE($2::date, ${TODAY_SQL}) AND o.status <> 'CANCELED'
        GROUP BY i.menu_name ORDER BY qty DESC`,
       params
     ),
@@ -207,6 +259,13 @@ async function createOrder({ channel, items, paymentMethod }) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    if (channel === 'MOBILE') {
+      // 운영자가 모바일 주문을 일시중지했으면 거부 (현장 주문은 운영자 판단으로 계속 가능)
+      const { rows: t } = await client.query('SELECT accepting_mobile FROM trucks WHERE id = $1 FOR SHARE', [TRUCK_ID]);
+      if (!t[0] || !t[0].accepting_mobile) {
+        throw new HttpError(409, '지금은 주문이 많아 모바일 주문을 잠시 받지 않습니다. 잠시 후 다시 시도해 주세요.', { paused: true });
+      }
+    }
     // FOR SHARE: 주문 처리 중에 품절 변경이 끼어들지 못하게 메뉴 행을 잠금
     const { rows: menus } = await client.query(
       'SELECT id, name, price, sold_out FROM menus WHERE truck_id = $1 AND id = ANY($2::int[]) FOR SHARE',

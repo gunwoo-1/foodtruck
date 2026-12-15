@@ -155,6 +155,8 @@
         <li>운영자가 <b>접수 → 조리중 → 완료</b>로 한 단계씩 변경 (역행·건너뛰기 차단)</li>
         <li>손님은 주문번호로 상태 조회 (자동 새로고침, 앞 대기 건수 표시, 완료 시 안내)</li>
         <li>영업 종료 후 운영자는 <b>영업 내역</b>에서 날짜별 주문·최종 상태·매출 조회 및 CSV 다운로드</li>
+        <li><b>손님이 몰릴 때</b> 운영자가 <b>모바일 주문 일시중지</b> → 손님 화면에 안내, 서버도 모바일 주문 거부 (현장 주문·기존 주문 처리는 유지)</li>
+        <li><b>주문 취소</b>(재료 소진·손님 요청 등 사유 기록) → 결제는 외부에서 받았으므로 <b>환불 필요 → 환불 완료</b>로 추적, 매출에서 제외</li>
       </ol>
     </div>
     <div>
@@ -162,9 +164,9 @@
       <table>
         <thead><tr><th>테이블</th><th>주요 컬럼</th><th>역할</th></tr></thead>
         <tbody>
-          <tr><td><code>trucks</code></td><td>id, name</td><td>트럭 (확장 대비)</td></tr>
+          <tr><td><code>trucks</code></td><td>id, name, <b>accepting_mobile</b>, paused_at</td><td>트럭 (확장 대비) · 모바일 주문 일시중지</td></tr>
           <tr><td><code>menus</code></td><td>truck_id, name, price, <b>sold_out</b></td><td>메뉴·품절 상태</td></tr>
-          <tr><td><code>orders</code></td><td>business_date, <b>order_no</b>, channel(현장/모바일), <b>status</b>, payment_method, total_amount, created/cooking/done_at</td><td>주문·상태 이력</td></tr>
+          <tr><td><code>orders</code></td><td>business_date, <b>order_no</b>, channel(현장/모바일), <b>status</b>(접수/조리중/완료/취소), payment_method, <b>payment_status</b>(결제완료/환불필요/환불완료), total_amount, created/cooking/done/canceled_at, cancel_reason</td><td>주문·상태·취소 이력</td></tr>
           <tr><td><code>order_items</code></td><td>order_id, menu_name, unit_price, quantity</td><td>주문 당시 메뉴/가격 보존</td></tr>
           <tr><td><code>daily_counters</code></td><td>truck_id, business_date, last_no</td><td>매일 1번부터 주문번호 발급 (동시 주문도 중복 없음)</td></tr>
         </tbody>
@@ -184,6 +186,9 @@
           <tr><td><code>POST /api/admin/orders</code></td><td>현장 주문 (운영자)</td></tr>
           <tr><td><code>GET /api/admin/orders?date=</code></td><td>주문 목록 (접수 순)</td></tr>
           <tr><td><code>PATCH /api/admin/orders/:id/status</code></td><td>접수→조리중→완료</td></tr>
+          <tr><td><code>POST /api/admin/orders/:id/cancel</code></td><td>주문 취소 (사유)</td></tr>
+          <tr><td><code>PATCH /api/admin/orders/:id/refund</code></td><td>환불 완료 처리</td></tr>
+          <tr><td><code>PATCH /api/admin/truck</code></td><td>모바일 주문 일시중지 / 재개</td></tr>
           <tr><td><code>PATCH /api/admin/menus/:id</code></td><td>품절 / 판매 재개</td></tr>
           <tr><td><code>GET /api/admin/summary?date=</code></td><td>영업 내역 요약</td></tr>
           <tr><td><code>GET /health</code></td><td>서버·DB 상태 확인</td></tr>

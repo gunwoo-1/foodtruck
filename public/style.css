@@ -37,6 +37,9 @@ input, select { font: inherit; }
 .badge.RECEIVED { background: #fff3bf; color: #8a5a00; }
 .badge.COOKING  { background: #d0ebff; color: #0b4f8a; }
 .badge.DONE     { background: #d3f9d8; color: #1b5e2a; }
+.badge.CANCELED { background: #e9ecef; color: #495057; }
+.badge.REFUND_PENDING { background: #ffe3e3; color: var(--danger); }
+.badge.REFUNDED { background: #e9ecef; color: #495057; }
 .badge.ONSITE   { background: #f1e3d3; color: #7a4a1d; }
 .badge.MOBILE   { background: #e5dbff; color: #4c2a9c; }
 .badge.soldout  { background: #ffe3e3; color: var(--danger); }

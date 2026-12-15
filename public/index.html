@@ -67,6 +67,8 @@
   .status-msg.done { color: var(--ok); }
   .items-list { text-align: left; border-top: 1px dashed var(--line); margin-top: 14px; padding-top: 12px; font-size: 14px; }
   .items-list div { display: flex; justify-content: space-between; padding: 3px 0; }
+  .cancel-banner { background: #f1f3f5; color: #343a40; border-radius: 12px; padding: 14px; font-weight: 700; line-height: 1.5; }
+  .cancel-banner b { color: var(--danger); font-size: 17px; }
   .done-banner {
     background: var(--ok); color: #fff; border-radius: 12px; padding: 14px; font-weight: 800; font-size: 17px;
     animation: pulse 1.2s ease-in-out infinite;
@@ -93,6 +95,10 @@
 <main>
   <!-- 메뉴 주문 -->
   <section id="menuView">
+    <div id="pauseNotice" class="card notice hidden">
+      ⏸ 지금은 주문이 많아 <b>모바일 주문을 잠시 중단</b>했어요.<br>
+      잠시 후 다시 시도하시거나 트럭에서 직접 주문해 주세요. (이미 한 주문의 상태 확인은 가능합니다)
+    </div>
     <div id="menuList"><div class="empty">메뉴를 불러오는 중…</div></div>
   </section>
 
@@ -128,7 +134,7 @@
 </div>
 
 <script>
-const STATUS_LABEL = { RECEIVED: '접수', COOKING: '조리중', DONE: '완료' };
+const STATUS_LABEL = { RECEIVED: '접수', COOKING: '조리중', DONE: '완료', CANCELED: '취소' };
 const won = (n) => Number(n).toLocaleString('ko-KR') + '원';
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = (id) => document.getElementById(id);
@@ -136,6 +142,7 @@ const $ = (id) => document.getElementById(id);
 let menus = [];
 const cart = new Map();          // menuId -> qty
 let today = null;
+let accepting = true;            // 모바일 주문 접수 여부 (운영자가 일시중지 가능)
 let tracking = null;             // { no, date }
 let trackTimer = null;
 let lastTrackedStatus = null;
@@ -163,6 +170,22 @@ function saveMine(order) {
   const list = loadMine().filter((o) => !(o.no === order.order_no && o.date === order.business_date));
   list.unshift({ no: order.order_no, date: order.business_date });
   localStorage.setItem('ft_my_orders', JSON.stringify(list.slice(0, 10)));
+}
+
+// ---------- 트럭 정보 / 일시중지 ----------
+async function loadTruck() {
+  try {
+    const truck = await api('/api/truck');
+    $('truckName').textContent = '🚚 ' + truck.name;
+    document.title = truck.name + ' 모바일 주문';
+    today = truck.today;
+    const wasAccepting = accepting;
+    accepting = truck.accepting_mobile;
+    $('pauseNotice').classList.toggle('hidden', accepting);
+    if (!accepting) $('checkoutModal').classList.add('hidden');
+    if (wasAccepting !== accepting) toast(accepting ? '모바일 주문을 다시 받습니다 🙌' : '모바일 주문이 잠시 중단되었어요', !accepting);
+    renderCart();
+  } catch {}
 }
 
 // ---------- 메뉴 ----------
@@ -225,7 +248,8 @@ function renderCart() {
   const total = lines.reduce((s, l) => s + l.qty * l.menu.price, 0);
   $('cartCount').textContent = count ? `${count}개 담음` : '담은 메뉴 없음';
   $('cartTotal').textContent = won(total);
-  $('checkoutBtn').disabled = count === 0;
+  $('checkoutBtn').disabled = count === 0 || !accepting;
+  $('checkoutBtn').textContent = accepting ? '주문하기' : '주문 일시중단';
 }
 
 // ---------- 결제 / 주문 ----------
@@ -264,7 +288,8 @@ $('payBtn').onclick = async () => {
   } catch (e) {
     if (e.status === 409) {
       $('checkoutModal').classList.add('hidden');
-      await loadMenus(); // 품절 메뉴 반영 + 장바구니 정리
+      await loadTruck();  // 일시중지 반영
+      await loadMenus();  // 품절 메뉴 반영 + 장바구니 정리
     }
     toast(e.message, true);
     btn.disabled = false;
@@ -308,7 +333,7 @@ async function refreshTracking() {
     renderTracker(o);
     if (lastTrackedStatus && lastTrackedStatus !== o.status && o.status === 'DONE' && navigator.vibrate) navigator.vibrate([200, 100, 200]);
     lastTrackedStatus = o.status;
-    if (o.status === 'DONE') clearInterval(trackTimer);
+    if (o.status === 'DONE' || o.status === 'CANCELED') clearInterval(trackTimer);
   } catch (e) {
     clearInterval(trackTimer);
     $('tracker').innerHTML = `<div class="card tracker"><p class="status-msg">${esc(e.message)}</p>
@@ -325,20 +350,29 @@ function renderTracker(o) {
     DONE: '',
   }[o.status];
   const time = new Date(o.created_at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+  const canceled = o.status === 'CANCELED';
+  const payText = { PAID: '결제 완료', REFUND_PENDING: '환불 예정', REFUNDED: '환불 완료' }[o.payment_status] || '';
+  let body;
+  if (canceled) {
+    body = `<div class="cancel-banner"><b>주문이 취소되었어요</b><br>사유: ${esc(o.cancel_reason || '-')}<br>
+      ${o.payment_status === 'REFUNDED' ? '결제 금액이 환불 처리되었습니다.' : '결제 금액은 환불해 드릴 예정입니다. 트럭에 문의해 주세요.'}</div>`;
+  } else if (o.status === 'DONE') {
+    body = '<div class="done-banner">음식이 준비되었어요! 트럭 앞에서 주문 번호를 말씀해 주세요 🙌</div>';
+  } else {
+    body = `<p class="status-msg">${msg}</p><p class="muted" style="font-size:12px;margin:0">이 화면은 자동으로 새로고침됩니다.</p>`;
+  }
   $('tracker').innerHTML = `
     <div class="card tracker">
       <div class="no-label">주문 번호 <span class="badge ${o.channel}">${o.channel === 'MOBILE' ? '모바일 주문' : '현장 주문'}</span></div>
-      <div class="no">${o.order_no}</div>
+      <div class="no" ${canceled ? 'style="color:#868e96;text-decoration:line-through"' : ''}>${o.order_no}</div>
       <div class="muted" style="font-size:13px">${esc(o.business_date)} ${time} 접수</div>
-      <div class="steps">
+      ${canceled ? '<div style="height:14px"></div>' : `<div class="steps">
         ${order.map((s, i) => `<div class="step ${i <= idx ? 'on' : ''}"><div class="dot">${i < idx ? '✓' : i + 1}</div>${STATUS_LABEL[s]}</div>`).join('')}
-      </div>
-      ${o.status === 'DONE'
-        ? '<div class="done-banner">음식이 준비되었어요! 트럭 앞에서 주문 번호를 말씀해 주세요 🙌</div>'
-        : `<p class="status-msg">${msg}</p><p class="muted" style="font-size:12px;margin:0">이 화면은 자동으로 새로고침됩니다.</p>`}
+      </div>`}
+      ${body}
       <div class="items-list">
         ${o.items.map((i) => `<div><span>${esc(i.name)} × ${i.qty}</span><span class="price">${won(i.price * i.qty)}</span></div>`).join('')}
-        <div style="font-weight:800"><span>합계 (결제 완료)</span><span class="price">${won(o.total_amount)}</span></div>
+        <div style="font-weight:800"><span>합계 (${payText})</span><span class="price">${won(o.total_amount)}</span></div>
       </div>
     </div>`;
 }
@@ -358,14 +392,9 @@ $('tabMenu').onclick = () => showTab('menu');
 $('tabStatus').onclick = () => showTab('status');
 
 (async function start() {
-  try {
-    const truck = await api('/api/truck');
-    $('truckName').textContent = '🚚 ' + truck.name;
-    document.title = truck.name + ' 모바일 주문';
-    today = truck.today;
-  } catch {}
+  await loadTruck();
   await loadMenus();
-  setInterval(loadMenus, 5000); // 운영자 품절 처리를 5초 내 반영
+  setInterval(() => { loadTruck(); loadMenus(); }, 5000); // 운영자의 품절/일시중지를 5초 내 반영
   if (location.hash === '#status') {
     showTab('status');
     const latest = loadMine().find((o) => o.date === today);
