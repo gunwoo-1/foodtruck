@@ -30,6 +30,42 @@
   <p class="sub">AWS 서울 리전(ap-northeast-2) · EC2 + RDS PostgreSQL · 손님 모바일 웹 / 운영자 웹</p>
   <p class="links"><a href="/">손님 화면 /</a><a href="/admin">운영자 화면 /admin</a><a href="/health">헬스체크 /health</a></p>
 
+  <div class="grid2" style="margin-bottom:18px">
+    <div class="card" style="padding:16px 18px">
+      <h3 style="margin:0 0 10px;font-size:15px">🌐 배포 정보</h3>
+      <table>
+        <tbody>
+          <tr><th style="width:120px">손님 화면</th><td><a class="host-link" data-path="/"></a></td></tr>
+          <tr><th>운영자 화면</th><td><a class="host-link" data-path="/admin"></a></td></tr>
+          <tr><th>리전</th><td>AWS 아시아 태평양(서울) ap-northeast-2</td></tr>
+          <tr><th>웹 서버</th><td>Amazon EC2 t3.micro · Amazon Linux 2023 · Node.js + Express (systemd)</td></tr>
+          <tr><th>데이터베이스</th><td>Amazon RDS for PostgreSQL 18 · db.t4g.micro · 퍼블릭 액세스 차단 · 자동 백업</td></tr>
+          <tr><th>배포 방식</th><td>GitHub(gunwoo-1/foodtruck) → EC2 user data 자동 설치 / git pull 후 재시작</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="card" style="padding:16px 18px">
+      <h3 style="margin:0 0 10px;font-size:15px">✅ 필수 기능 대응</h3>
+      <table>
+        <tbody>
+          <tr><th style="width:150px">1. 메뉴·품절</th><td>운영자 품절 전환 → 손님 화면 5초 내 품절 표시, 서버가 주문 시 재검증해 거부</td></tr>
+          <tr><th>2. 두 경로 주문</th><td>현장(운영자 POS 입력) · 모바일(손님) 모두 일별 주문번호 발급</td></tr>
+          <tr><th>3. 주문 관리</th><td>두 경로를 접수 순 한 목록, 접수 → 조리중 → 완료 (한 단계씩)</td></tr>
+          <tr><th>4. 상태 조회</th><td>손님이 주문번호로 조회, 자동 갱신 · 앞 대기 건수</td></tr>
+          <tr><th>5. 영업 내역</th><td>날짜별 주문·최종 상태·매출·메뉴별 판매량, CSV</td></tr>
+          <tr><th>6. 데이터 저장</th><td>RDS PostgreSQL에 저장 → 서버 재시작·재부팅에도 유지</td></tr>
+          <tr><th>+ 운영 보강</th><td>모바일 주문 일시중지, 주문 취소·환불 추적, 새 주문 시각 알림</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <script>
+    document.querySelectorAll('.host-link').forEach((a) => {
+      a.href = a.dataset.path;
+      a.textContent = location.origin + a.dataset.path;
+    });
+  </script>
+
   <div class="diagram">
   <svg viewBox="0 0 1100 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="시스템 구성도">
     <defs>
@@ -88,10 +124,10 @@
     <text x="440" y="284" font-size="11" fill="#4a4540">· 정적 화면: / (손님), /admin (운영자)</text>
     <text x="440" y="301" font-size="11" fill="#4a4540">· REST API: /api/menus, /api/orders …</text>
     <text x="440" y="318" font-size="11" fill="#4a4540">· 품절 검증 · 주문번호 발급(트랜잭션)</text>
-    <text x="440" y="335" font-size="11" fill="#4a4540">· 운영자 API는 PIN 인증</text>
+    <text x="440" y="335" font-size="11" fill="#4a4540">· PIN 인증 · 일시중지 · 취소/환불</text>
     <text x="440" y="356" font-size="11" fill="#4a4540">· systemd 서비스 (장애 시 자동 재시작)</text>
     <text x="440" y="373" font-size="11" fill="#4a4540">· 설정/DB암호: /etc/foodtruck.env</text>
-    <text x="440" y="388" font-size="11" fill="#4a4540">· 퍼블릭 IP (탄력적 IP 연결 가능)</text>
+    <text x="440" y="388" font-size="11" fill="#4a4540">· 탄력적 IP로 공인 주소 고정</text>
 
     <!-- db SG + RDS -->
     <rect x="740" y="140" width="285" height="270" rx="12" fill="#f3f0ff" stroke="#5f3dc4" stroke-dasharray="6 4"/>
