@@ -121,7 +121,11 @@ async function loadMenus() {
     // 담아둔 메뉴가 품절되면 장바구니에서 제거
     const removed = [];
     for (const m of menus) if (m.sold_out && cart.has(m.id)) { cart.delete(m.id); removed.push(m.name); }
-    if (removed.length) toast(`품절되어 장바구니에서 뺐어요: ${removed.join(', ')}`, true);
+    // 운영자가 메뉴를 삭제한 경우에도 장바구니에서 제거
+    let gone = 0;
+    for (const id of [...cart.keys()]) if (!menus.some((m) => m.id === id)) { cart.delete(id); gone++; }
+    if (gone) removed.push(`판매 종료 메뉴 ${gone}개`);
+    if (removed.length) toast(`장바구니에서 뺐어요: ${removed.join(', ')}`, true);
     renderMenus();
     renderCart();
   } catch (e) {

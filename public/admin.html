@@ -76,8 +76,14 @@
   </section>
 
   <!-- 메뉴·품절 -->
-  <section id="tab-menus" class="hidden" style="max-width:720px">
-    <p class="muted">재료가 떨어지면 <b>품절</b>로 바꾸세요. 손님 화면에 바로 품절로 표시되고 해당 메뉴는 주문할 수 없습니다.</p>
+  <section id="tab-menus" class="hidden" style="max-width:760px">
+    <div class="menu-head">
+      <div>
+        <h2>🍽️ 메뉴 관리</h2>
+        <p class="muted">재료가 떨어지면 <b>품절</b>로 바꾸세요. 손님 화면에 바로 품절로 표시되고 주문할 수 없습니다.</p>
+      </div>
+      <button class="btn" id="addMenuBtn">＋ 메뉴 추가</button>
+    </div>
     <div id="menuAdmin"></div>
   </section>
 
@@ -106,6 +112,21 @@
     </div>
     <button class="btn ghost block" id="cancelClose">닫기 (취소하지 않음)</button>
   </div>
+</div>
+
+<div class="modal-back hidden" id="menuModal">
+  <form class="modal" id="menuForm" autocomplete="off">
+    <h2 style="margin:0 0 14px" id="menuFormTitle">메뉴 추가</h2>
+    <div class="form-row">
+      <label class="f-emoji">아이콘<input id="mfEmoji" maxlength="8" placeholder="🍽️"></label>
+      <label class="f-name">메뉴 이름 *<input id="mfName" maxlength="30" required placeholder="예: 새우 타코"></label>
+    </div>
+    <div class="emoji-pick" id="emojiPick"></div>
+    <label>가격 (원) *<input id="mfPrice" type="number" inputmode="numeric" min="0" max="1000000" step="100" required placeholder="예: 5500"></label>
+    <label>설명<input id="mfDesc" maxlength="100" placeholder="손님 화면에 보이는 한 줄 설명"></label>
+    <button class="btn block" type="submit" id="mfSubmit" style="margin-top:16px">저장</button>
+    <button class="btn ghost block" type="button" id="mfCancel" style="margin-top:8px">닫기</button>
+  </form>
 </div>
 
 <div class="modal-back hidden" id="issuedModal">
@@ -234,21 +255,96 @@ document.querySelectorAll('header nav [data-tab]').forEach((b) => b.onclick = ()
 async function loadMenus() {
   menus = await api('/api/menus');
   for (const m of menus) if (m.sold_out) posCart.delete(m.id);
+  for (const id of [...posCart.keys()]) if (!menus.some((m) => m.id === id)) posCart.delete(id); // 삭제된 메뉴 제거
   renderPos();
   if (!$('tab-menus').classList.contains('hidden')) renderMenuAdmin();
 }
 
 function renderMenuAdmin() {
+  if (!menus.length) {
+    $('menuAdmin').innerHTML = '<div class="card empty">등록된 메뉴가 없습니다. 오른쪽 위 ＋ 메뉴 추가를 눌러 주세요.</div>';
+    return;
+  }
   $('menuAdmin').innerHTML = menus.map((m) => `
-    <div class="card menu-row">
+    <div class="card menu-row ${m.sold_out ? 'is-soldout' : ''}">
       <span class="e">${esc(m.emoji)}</span>
-      <div class="info"><b>${esc(m.name)}</b><div class="muted" style="font-size:13px">${won(m.price)}</div></div>
+      <div class="info">
+        <b>${esc(m.name)}</b> <span class="price-tag">${won(m.price)}</span>
+        <div class="muted" style="font-size:13px;margin-top:2px">${esc(m.description || '설명 없음')}</div>
+      </div>
+      <div class="menu-actions">
+        <button class="btn ghost small" data-edit="${m.id}">수정</button>
+        <button class="btn ghost small danger" data-del="${m.id}">삭제</button>
+      </div>
       <button class="switch ${m.sold_out ? 'off' : 'on'}" data-menu="${m.id}" data-sold="${m.sold_out}">
         ${m.sold_out ? '품절' : '판매중'}
       </button>
     </div>`).join('');
 }
+
+// ---------- 메뉴 추가 / 수정 / 삭제 ----------
+const EMOJIS = ['🌮', '🌭', '🍔', '🍟', '🥔', '🍗', '🍢', '🍜', '🥟', '🌯', '🍕', '🧇', '🍋', '🥤', '🧋', '☕'];
+let editingMenuId = null;
+$('emojiPick').innerHTML = EMOJIS.map((e) => `<button type="button" data-emoji="${e}">${e}</button>`).join('');
+$('emojiPick').onclick = (e) => { const b = e.target.closest('[data-emoji]'); if (b) $('mfEmoji').value = b.dataset.emoji; };
+
+function openMenuForm(m) {
+  editingMenuId = m ? m.id : null;
+  $('menuFormTitle').textContent = m ? `메뉴 수정 · ${m.name}` : '메뉴 추가';
+  $('mfEmoji').value = m ? m.emoji : '🍽️';
+  $('mfName').value = m ? m.name : '';
+  $('mfPrice').value = m ? m.price : '';
+  $('mfDesc').value = m ? m.description : '';
+  $('mfSubmit').disabled = false;
+  $('mfSubmit').textContent = m ? '수정 저장' : '메뉴 추가';
+  $('menuModal').classList.remove('hidden');
+  setTimeout(() => $('mfName').focus(), 50);
+}
+$('addMenuBtn').onclick = () => openMenuForm(null);
+$('mfCancel').onclick = () => $('menuModal').classList.add('hidden');
+
+$('menuForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const body = {
+    emoji: $('mfEmoji').value.trim(),
+    name: $('mfName').value.trim(),
+    price: Number($('mfPrice').value),
+    description: $('mfDesc').value.trim(),
+  };
+  $('mfSubmit').disabled = true;
+  try {
+    if (editingMenuId) {
+      await api(`/api/admin/menus/${editingMenuId}`, { method: 'PATCH', body: JSON.stringify(body) });
+      toast(`'${body.name}' 메뉴를 수정했습니다`);
+    } else {
+      await api('/api/admin/menus', { method: 'POST', body: JSON.stringify(body) });
+      toast(`'${body.name}' 메뉴를 추가했습니다 · 손님 화면에 곧 표시됩니다`);
+    }
+    $('menuModal').classList.add('hidden');
+    await loadMenus();
+    renderMenuAdmin();
+  } catch (err) {
+    toast(err.message, true);
+    $('mfSubmit').disabled = false;
+  }
+};
+
 $('menuAdmin').addEventListener('click', async (e) => {
+  const edit = e.target.closest('[data-edit]');
+  if (edit) return openMenuForm(menus.find((x) => x.id === Number(edit.dataset.edit)));
+  const del = e.target.closest('[data-del]');
+  if (del) {
+    const m = menus.find((x) => x.id === Number(del.dataset.del));
+    if (!confirm(`'${m.name}' 메뉴를 삭제할까요?\n\n· 손님 화면과 현장 주문에서 사라집니다.\n· 이미 받은 주문과 영업 내역은 그대로 남습니다.`)) return;
+    del.disabled = true;
+    try {
+      await api(`/api/admin/menus/${m.id}`, { method: 'DELETE' });
+      toast(`'${m.name}' 메뉴를 삭제했습니다`);
+      await loadMenus();
+      renderMenuAdmin();
+    } catch (err) { toast(err.message, true); del.disabled = false; }
+    return;
+  }
   const b = e.target.closest('[data-menu]');
   if (!b) return;
   const toSoldOut = b.dataset.sold !== 'true';

@@ -130,6 +130,38 @@ main { padding: 20px 22px 40px; max-width: 1440px; margin: 0 auto; }
 .switch.on { background: var(--ok); box-shadow: 0 4px 12px rgba(22, 163, 74, .25); }
 .switch.off { background: var(--danger); box-shadow: 0 4px 12px rgba(220, 38, 38, .25); }
 
+/* 메뉴 관리 (추가/수정/삭제) */
+.menu-head { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
+.menu-head > div { flex: 1; min-width: 240px; }
+.menu-head h2 { margin: 0 0 4px; font-size: 18px; font-weight: 900; }
+.menu-head p { margin: 0; font-size: 13px; }
+.menu-row .price-tag { font-weight: 900; color: var(--brand-dark); margin-left: 4px; font-size: 15px; }
+.menu-row.is-soldout .e { filter: grayscale(1); opacity: .55; }
+.menu-actions { display: flex; gap: 6px; }
+.btn.small { min-height: 34px; padding: 0 12px; font-size: 13px; }
+.btn.ghost.danger { color: var(--danger); }
+.btn.ghost.danger:hover:not(:disabled) { background: var(--danger-soft); border-color: #fecaca; }
+@media (max-width: 600px) {
+  .menu-row { flex-wrap: wrap; }
+  .menu-actions { order: 3; }
+}
+
+/* 메뉴 입력 창 */
+#menuForm label { display: block; font-size: 13px; font-weight: 800; color: var(--sub); margin-top: 12px; }
+#menuForm input {
+  display: block; width: 100%; height: 48px; margin-top: 6px; padding: 0 14px;
+  border: 1.5px solid var(--line); border-radius: 12px; background: #fbf8f4; font-size: 16px; font-weight: 600;
+}
+#menuForm input:focus { background: #fff; border-color: var(--brand); outline: none; }
+.form-row { display: flex; gap: 10px; }
+.form-row label { margin-top: 0 !important; }
+.f-emoji { width: 90px; flex-shrink: 0; }
+.f-emoji input { text-align: center; font-size: 24px !important; }
+.f-name { flex: 1; }
+.emoji-pick { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.emoji-pick button { width: 38px; height: 38px; font-size: 20px; background: #fbf8f4; border-radius: 10px; }
+.emoji-pick button:hover { background: var(--brand-soft); }
+
 /* 영업 내역 */
 .hist-ctrl {
   display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 18px;

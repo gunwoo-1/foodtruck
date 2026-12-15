@@ -65,7 +65,7 @@ app.get('/api/truck', wrap(async (req, res) => {
 
 app.get('/api/menus', wrap(async (req, res) => {
   const { rows } = await pool.query(
-    'SELECT id, name, description, price, emoji, sold_out FROM menus WHERE truck_id = $1 ORDER BY sort_order, id',
+    'SELECT id, name, description, price, emoji, sold_out FROM menus WHERE truck_id = $1 AND NOT is_deleted ORDER BY sort_order, id',
     [TRUCK_ID]
   );
   res.json(rows);
@@ -190,15 +190,66 @@ app.patch('/api/admin/truck', requireAdmin, wrap(async (req, res) => {
   res.json(rows[0]);
 }));
 
-// 품절 처리 / 해제
-app.patch('/api/admin/menus/:id', requireAdmin, wrap(async (req, res) => {
-  if (typeof req.body.soldOut !== 'boolean') throw new HttpError(400, 'soldOut(true/false) 값이 필요합니다.');
+// 메뉴 입력값 검증 (추가/수정 공통)
+function validateMenu(body, partial) {
+  const out = {};
+  if (!partial || body.name !== undefined) {
+    const name = String(body.name || '').trim();
+    if (name.length < 1 || name.length > 30) throw new HttpError(400, '메뉴 이름은 1~30자로 입력해 주세요.');
+    out.name = name;
+  }
+  if (!partial || body.price !== undefined) {
+    const price = Number(body.price);
+    if (!Number.isInteger(price) || price < 0 || price > 1000000) throw new HttpError(400, '가격은 0~1,000,000원 사이 정수로 입력해 주세요.');
+    out.price = price;
+  }
+  if (!partial || body.description !== undefined) out.description = String(body.description || '').trim().slice(0, 100);
+  if (!partial || body.emoji !== undefined) out.emoji = String(body.emoji || '').trim().slice(0, 8) || '🍽️';
+  return out;
+}
+
+// 메뉴 추가
+app.post('/api/admin/menus', requireAdmin, wrap(async (req, res) => {
+  const m = validateMenu(req.body, false);
   const { rows } = await pool.query(
-    'UPDATE menus SET sold_out = $1, updated_at = now() WHERE id = $2 AND truck_id = $3 RETURNING id, name, sold_out',
-    [req.body.soldOut, Number(req.params.id), TRUCK_ID]
+    `INSERT INTO menus (truck_id, name, description, price, emoji, sort_order)
+     VALUES ($1, $2, $3, $4, $5, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM menus WHERE truck_id = $1))
+     RETURNING id, name, description, price, emoji, sold_out`,
+    [TRUCK_ID, m.name, m.description, m.price, m.emoji]
+  );
+  console.log(`[menu] 추가: ${m.name} ${m.price}원`);
+  res.status(201).json(rows[0]);
+}));
+
+// 메뉴 수정 / 품절 처리·해제 (보낸 항목만 변경)
+app.patch('/api/admin/menus/:id', requireAdmin, wrap(async (req, res) => {
+  const m = validateMenu(req.body, true);
+  if (req.body.soldOut !== undefined) {
+    if (typeof req.body.soldOut !== 'boolean') throw new HttpError(400, 'soldOut(true/false) 값이 필요합니다.');
+    m.sold_out = req.body.soldOut;
+  }
+  const cols = Object.keys(m);
+  if (cols.length === 0) throw new HttpError(400, '변경할 내용이 없습니다.');
+  const sets = cols.map((c, i) => `${c} = $${i + 1}`).join(', '); // 컬럼명은 서버가 정한 값만 사용
+  const { rows } = await pool.query(
+    `UPDATE menus SET ${sets}, updated_at = now()
+     WHERE id = $${cols.length + 1} AND truck_id = $${cols.length + 2} AND NOT is_deleted
+     RETURNING id, name, description, price, emoji, sold_out`,
+    [...cols.map((c) => m[c]), Number(req.params.id), TRUCK_ID]
   );
   if (rows.length === 0) throw new HttpError(404, '메뉴를 찾을 수 없습니다.');
   res.json(rows[0]);
+}));
+
+// 메뉴 삭제 (숨김 처리 → 손님 화면/현장 주문에서 사라지고, 지난 주문 내역은 유지)
+app.delete('/api/admin/menus/:id', requireAdmin, wrap(async (req, res) => {
+  const { rows } = await pool.query(
+    'UPDATE menus SET is_deleted = true, updated_at = now() WHERE id = $1 AND truck_id = $2 AND NOT is_deleted RETURNING id, name',
+    [Number(req.params.id), TRUCK_ID]
+  );
+  if (rows.length === 0) throw new HttpError(404, '메뉴를 찾을 수 없습니다.');
+  console.log(`[menu] 삭제: ${rows[0].name}`);
+  res.json({ ok: true, ...rows[0] });
 }));
 
 // 영업 내역 요약 (영업 종료 후 조회)
@@ -268,10 +319,10 @@ async function createOrder({ channel, items, paymentMethod }) {
     }
     // FOR SHARE: 주문 처리 중에 품절 변경이 끼어들지 못하게 메뉴 행을 잠금
     const { rows: menus } = await client.query(
-      'SELECT id, name, price, sold_out FROM menus WHERE truck_id = $1 AND id = ANY($2::int[]) FOR SHARE',
+      'SELECT id, name, price, sold_out FROM menus WHERE truck_id = $1 AND id = ANY($2::int[]) AND NOT is_deleted FOR SHARE',
       [TRUCK_ID, menuIds]
     );
-    if (menus.length !== menuIds.length) throw new HttpError(400, '존재하지 않는 메뉴가 포함되어 있습니다.');
+    if (menus.length !== menuIds.length) throw new HttpError(409, '판매가 종료된 메뉴가 포함되어 있습니다. 메뉴를 다시 확인해 주세요.');
     const soldOut = menus.filter((m) => m.sold_out);
     if (soldOut.length > 0) {
       throw new HttpError(409, `품절된 메뉴가 있어 주문할 수 없습니다: ${soldOut.map((m) => m.name).join(', ')}`, {
